@@ -10,6 +10,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { deleteTrack, listTracks } from "../api";
 import { useAuth } from "../auth";
 import { ImportRequest } from "../components/ImportRequest";
+import { FavoriteButton } from "../components/FavoriteButton";
 import {
   CloseIcon,
   PlayIcon,
@@ -441,6 +442,7 @@ export function LibraryPage() {
                   >
                     <PlusIcon size={18} />
                   </button>
+                  <FavoriteButton track={track} />
                   {user?.role === "admin" && (
                     <button
                       type="button"

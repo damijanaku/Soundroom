@@ -9,6 +9,7 @@ import {
   rangeStyle,
   trackInitials,
 } from "../playerVisuals";
+import { FavoriteButton } from "./FavoriteButton";
 import {
   CloseIcon,
   MutedIcon,
@@ -344,6 +345,12 @@ export function PlayerExpanded() {
                 aria-label="Volume"
               />
             </div>
+            {!isPending && (
+              <FavoriteButton
+                track={currentTrack}
+                className="favorite-button-expanded"
+              />
+            )}
             <span className="player-queue-count mono">
               {state.queue.length} in queue
             </span>

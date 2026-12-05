@@ -19,11 +19,12 @@ from ..schemas import (
     PlaylistUpdate,
     TrackOut,
 )
+from ..user_tracks import favorite_track_ids
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 
 
-def _track_out(track: Track) -> TrackOut:
+def _track_out(track: Track, favorite_ids: set[UUID]) -> TrackOut:
     return TrackOut(
         id=track.id,
         title=track.title,
@@ -34,12 +35,18 @@ def _track_out(track: Track) -> TrackOut:
         mime_type=track.mime_type,
         source_type=track.source_type,
         is_available=track.is_available,
+        is_favorite=track.id in favorite_ids,
         created_at=track.created_at,
     )
 
 
-def _detail(playlist: Playlist) -> PlaylistDetail:
+def _detail(playlist: Playlist, db: Session, user_id: UUID) -> PlaylistDetail:
     items = sorted(playlist.items, key=lambda item: item.position)
+    favorite_ids = favorite_track_ids(
+        db,
+        user_id,
+        [item.track.id for item in items if item.track is not None],
+    )
     return PlaylistDetail(
         id=playlist.id,
         name=playlist.name,
@@ -49,7 +56,7 @@ def _detail(playlist: Playlist) -> PlaylistDetail:
             PlaylistItemOut(
                 id=item.id,
                 position=item.position,
-                track=_track_out(item.track),
+                track=_track_out(item.track, favorite_ids),
             )
             for item in items
         ],
@@ -70,12 +77,8 @@ def _load_owned(
     )
     if with_items:
         statement = statement.options(
-            selectinload(Playlist.items)
-            .joinedload(PlaylistItem.track)
-            .joinedload(Track.artist),
-            selectinload(Playlist.items)
-            .joinedload(PlaylistItem.track)
-            .joinedload(Track.album),
+            selectinload(Playlist.items).joinedload(PlaylistItem.track).joinedload(Track.artist),
+            selectinload(Playlist.items).joinedload(PlaylistItem.track).joinedload(Track.album),
         )
     if populate_existing:
         statement = statement.execution_options(populate_existing=True)
@@ -99,7 +102,7 @@ def _detail_after_commit(
         owner_id,
         populate_existing=True,
     )
-    return _detail(playlist)
+    return _detail(playlist, db, owner_id)
 
 
 @router.get("", response_model=list[PlaylistSummary])
@@ -119,9 +122,7 @@ def list_playlists(
             name=playlist.name,
             item_count=len(playlist.items),
             total_duration_seconds=sum(
-                item.track.duration_seconds
-                for item in playlist.items
-                if item.track is not None
+                item.track.duration_seconds for item in playlist.items if item.track is not None
             ),
             created_at=playlist.created_at,
             updated_at=playlist.updated_at,
@@ -152,7 +153,7 @@ def get_playlist(
     ctx: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> PlaylistDetail:
-    return _detail(_load_owned(db, playlist_id, ctx.user.id))
+    return _detail(_load_owned(db, playlist_id, ctx.user.id), db, ctx.user.id)
 
 
 @router.patch("/{playlist_id}", response_model=PlaylistDetail)
@@ -267,9 +268,9 @@ def reorder_playlist_items(
 ) -> PlaylistDetail:
     playlist = _load_owned(db, playlist_id, ctx.user.id)
     items_by_id = {item.id: item for item in playlist.items}
-    if len(set(payload.item_ids)) != len(payload.item_ids) or set(
-        payload.item_ids
-    ) != set(items_by_id):
+    if len(set(payload.item_ids)) != len(payload.item_ids) or set(payload.item_ids) != set(
+        items_by_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="The reorder list must contain every playlist item exactly once.",

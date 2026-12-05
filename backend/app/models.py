@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from sqlalchemy import (
@@ -68,18 +68,12 @@ class UserSession(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    token_hash: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True, nullable=False
-    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), index=True, nullable=False
-    )
-    revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="sessions")
 
@@ -128,16 +122,10 @@ class Track(Base):
         ForeignKey("albums.id", ondelete="SET NULL"), index=True, nullable=True
     )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
-    normalized_title: Mapped[str] = mapped_column(
-        String(300), index=True, nullable=False
-    )
+    normalized_title: Mapped[str] = mapped_column(String(300), index=True, nullable=False)
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
-    file_path: Mapped[str] = mapped_column(
-        String(500), unique=True, index=True, nullable=False
-    )
-    mime_type: Mapped[str] = mapped_column(
-        String(100), default="audio/mpeg", nullable=False
-    )
+    file_path: Mapped[str] = mapped_column(String(500), unique=True, index=True, nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), default="audio/mpeg", nullable=False)
     source_type: Mapped[TrackSource] = mapped_column(
         SAEnum(
             TrackSource,
@@ -151,12 +139,8 @@ class Track(Base):
         nullable=False,
     )
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    audio_sha256: Mapped[str] = mapped_column(
-        String(64), unique=True, index=True, nullable=False
-    )
-    is_available: Mapped[bool] = mapped_column(
-        Boolean, default=True, index=True, nullable=False
-    )
+    audio_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
@@ -195,12 +179,8 @@ class Playlist(Base):
 class PlaylistItem(Base):
     __tablename__ = "playlist_items"
     __table_args__ = (
-        UniqueConstraint(
-            "playlist_id", "track_id", name="uq_playlist_items_playlist_track"
-        ),
-        UniqueConstraint(
-            "playlist_id", "position", name="uq_playlist_items_playlist_position"
-        ),
+        UniqueConstraint("playlist_id", "track_id", name="uq_playlist_items_playlist_track"),
+        UniqueConstraint("playlist_id", "position", name="uq_playlist_items_playlist_position"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -219,19 +199,71 @@ class PlaylistItem(Base):
     track: Mapped[Track] = relationship()
 
 
+class Favorite(Base):
+    __tablename__ = "user_favorites"
+    __table_args__ = (UniqueConstraint("user_id", "track_id", name="uq_user_favorites_user_track"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    track_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tracks.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    user: Mapped[User] = relationship()
+    track: Mapped[Track] = relationship()
+
+
+class ListeningHistory(Base):
+    __tablename__ = "listening_history"
+    __table_args__ = (
+        Index(
+            "ix_listening_history_user_played_at",
+            "user_id",
+            "played_at",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "idempotency_key",
+            name="uq_listening_history_user_idempotency",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    track_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tracks.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    track_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    artist_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    album_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    played_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+        index=True,
+        nullable=False,
+    )
+
+    user: Mapped[User] = relationship()
+    track: Mapped[Track | None] = relationship()
+
+
 class AppSettings(Base):
     __tablename__ = "app_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    auto_rip_on_miss: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
-    llm_auto_approve: Mapped[bool] = mapped_column(
-        Boolean, default=False, nullable=False
-    )
-    max_track_minutes: Mapped[int] = mapped_column(
-        Integer, default=15, nullable=False
-    )
+    auto_rip_on_miss: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    llm_auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    max_track_minutes: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
     )
@@ -278,9 +310,7 @@ class RipJob(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     query_text: Mapped[str] = mapped_column(String(300), nullable=False)
-    normalized_query: Mapped[str] = mapped_column(
-        String(300), index=True, nullable=False
-    )
+    normalized_query: Mapped[str] = mapped_column(String(300), index=True, nullable=False)
     status: Mapped[RipJobStatus] = mapped_column(
         SAEnum(
             RipJobStatus,
@@ -297,9 +327,7 @@ class RipJob(Base):
     candidate_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     candidate_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     candidate_artist: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    candidate_duration_seconds: Mapped[int | None] = mapped_column(
-        Integer, nullable=True
-    )
+    candidate_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     force_llm_approval: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
@@ -313,10 +341,5 @@ class RipJob(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True, nullable=False
     )
-    started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    finished_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

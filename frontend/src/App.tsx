@@ -6,6 +6,8 @@ import { AppLayout } from "./components/AppLayout";
 import { AdminSettingsPage } from "./pages/AdminSettingsPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
+import { FavoritesPage } from "./pages/FavoritesPage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { ImportJobsPage } from "./pages/ImportJobsPage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PlaylistDetailPage } from "./pages/PlaylistDetailPage";
@@ -33,6 +35,8 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
                 <Route path="/library" element={<LibraryPage />} />
+                <Route path="/favorites" element={<FavoritesPage />} />
+                <Route path="/history" element={<HistoryPage />} />
                 <Route path="/playlists" element={<PlaylistsPage />} />
                 <Route
                   path="/playlists/:playlistId"

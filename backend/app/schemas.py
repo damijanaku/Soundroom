@@ -86,7 +86,13 @@ class TrackOut(BaseModel):
     mime_type: str
     source_type: TrackSource
     is_available: bool
+    is_favorite: bool = False
     created_at: datetime
+
+
+class FavoriteState(BaseModel):
+    track_id: UUID
+    is_favorite: bool
 
 
 class TrackPage(BaseModel):
@@ -208,6 +214,7 @@ class ImportJobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
 
+
 class PlaylistCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
@@ -262,6 +269,7 @@ class PlaylistDetail(BaseModel):
     updated_at: datetime
     items: list[PlaylistItemOut]
 
+
 class DiscoverRequest(BaseModel):
     seed_track_ids: list[UUID] = Field(min_length=1, max_length=3)
 
@@ -313,3 +321,35 @@ class RadioRequest(BaseModel):
 
 class RadioResponse(BaseModel):
     recommendations: list[DiscoverRecommendation]
+
+
+class ListeningHistoryCreate(BaseModel):
+    track_id: UUID
+    idempotency_key: str | None = Field(default=None, max_length=100)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def strip_idempotency_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class ListeningHistoryEntry(BaseModel):
+    id: UUID
+    track_id: UUID | None
+    title: str
+    artist_name: str
+    album_title: str | None
+    duration_seconds: int | None
+    played_at: datetime
+    is_available: bool
+
+
+class ListeningHistoryPage(BaseModel):
+    items: list[ListeningHistoryEntry]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int

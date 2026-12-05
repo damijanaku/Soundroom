@@ -8,6 +8,7 @@ import { PlayerExpanded } from "./PlayerExpanded";
 import {
   CloseIcon,
   DiscoverIcon,
+  HeartIcon,
   HomeIcon,
   LibraryIcon,
   MoreIcon,
@@ -17,13 +18,16 @@ const navItems = [
   { to: "/library", label: "Library", index: "01" },
   { to: "/playlists", label: "Playlists", index: "02" },
   { to: "/discover", label: "Discover", index: "03" },
-  { to: "/upload", label: "Upload", index: "04" },
-  { to: "/imports", label: "Imports", index: "05" },
-  { to: "/admin/users", label: "People", index: "06", admin: true },
+  { to: "/favorites", label: "Favorites", index: "04" },
+  { to: "/history", label: "History", index: "05" },
+  { to: "/upload", label: "Upload", index: "06" },
+  { to: "/imports", label: "Imports", index: "07" },
+  { to: "/admin/users", label: "People", index: "08", admin: true },
 ];
 
 const mobileNavItems = [
   { to: "/library", label: "Library", icon: HomeIcon },
+  { to: "/favorites", label: "Favorites", icon: HeartIcon },
   { to: "/playlists", label: "Playlists", icon: LibraryIcon },
   { to: "/discover", label: "Discover", icon: DiscoverIcon },
 ];
@@ -37,7 +41,11 @@ export function AppLayout() {
   const canEdit = auth?.user.role === "editor" || auth?.user.role === "admin";
   const isAdmin = auth?.user.role === "admin";
   const moreItems = navItems.filter((item) => {
-    if (["/library", "/playlists", "/discover"].includes(item.to)) {
+    if (
+      ["/library", "/favorites", "/playlists", "/discover"].includes(
+        item.to,
+      )
+    ) {
       return false;
     }
     if (item.admin && !isAdmin) {
@@ -90,7 +98,7 @@ export function AppLayout() {
           })}
           {isAdmin && (
             <NavLink to="/admin/settings">
-              <span className="nav-index">07</span>
+              <span className="nav-index">09</span>
               <span>Settings</span>
             </NavLink>
           )}
@@ -219,7 +227,7 @@ export function AppLayout() {
                   to="/admin/settings"
                   onClick={() => setMobileMenuOpen(false)}
                 >
-                  <span className="mono">07</span>
+                  <span className="mono">09</span>
                   <strong>Settings</strong>
                   <span aria-hidden="true">↗</span>
                 </NavLink>
