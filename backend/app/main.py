@@ -8,8 +8,10 @@ from .routers import (
     auth,
     discover,
     editor_imports,
+    favorites,
     health,
     import_jobs,
+    listening_history,
     playlists,
     tracks,
 )
@@ -35,6 +37,8 @@ def create_app() -> FastAPI:
     app.include_router(editor_imports.router)
     app.include_router(discover.router)
     app.include_router(playlists.router)
+    app.include_router(listening_history.router)
+    app.include_router(favorites.router)
     app.include_router(tracks.router)
     return app
 

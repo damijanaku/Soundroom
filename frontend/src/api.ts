@@ -3,12 +3,15 @@ import type {
   AppSettingsUpdateInput,
   AuthResponse,
   DiscoverResponse,
+  FavoriteState,
   ImportCandidateSelectionInput,
   ImportConfig,
   ImportJob,
   ImportJobStatus,
   ImportJobUpdateInput,
   ImportPreview,
+  ListeningHistoryEntry,
+  ListeningHistoryPage,
   LlmStatus,
   PlaylistCreateInput,
   PlaylistDetail,
@@ -179,6 +182,40 @@ export async function uploadTrack(formData: FormData): Promise<Track> {
 
 export async function deleteTrack(id: string): Promise<void> {
   return request<void>(`/api/tracks/${id}`, { method: "DELETE" });
+}
+
+export async function listFavorites(): Promise<Track[]> {
+  return request<Track[]>("/api/favorites");
+}
+
+export async function setTrackFavorite(
+  trackId: string,
+  favorite: boolean,
+): Promise<FavoriteState> {
+  return request<FavoriteState>(`/api/tracks/${trackId}/favorite`, {
+    method: favorite ? "PUT" : "DELETE",
+  });
+}
+
+export async function listListeningHistory(
+  page = 1,
+): Promise<ListeningHistoryPage> {
+  return request<ListeningHistoryPage>(
+    `/api/listening-history?page=${page}`,
+  );
+}
+
+export async function recordListening(
+  trackId: string,
+  idempotencyKey: string,
+): Promise<ListeningHistoryEntry> {
+  return request<ListeningHistoryEntry>("/api/listening-history", {
+    method: "POST",
+    body: JSON.stringify({
+      track_id: trackId,
+      idempotency_key: idempotencyKey,
+    }),
+  });
 }
 
 export async function discoverSimilar(

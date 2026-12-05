@@ -239,6 +239,36 @@ export function MoreIcon({ size = 20 }: IconProps) {
   );
 }
 
+export function HeartIcon({
+  size = 18,
+  filled = false,
+}: IconProps & { filled?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill={filled ? "currentColor" : "none"}
+      height={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.7"
+      viewBox="0 0 24 24"
+      width={size}
+    >
+      <path d="M12 20.4S4.2 15.6 4.2 10.4a4.2 4.2 0 0 1 7.8-2.3 4.2 4.2 0 0 1 7.8 2.3c0 5.2-7.8 10-7.8 10Z" />
+    </svg>
+  );
+}
+
+export function HistoryIcon({ size = 20 }: IconProps) {
+  return (
+    <svg aria-hidden="true" fill="none" height={size} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" viewBox="0 0 24 24" width={size}>
+      <path d="M4 12a8 8 0 1 0 2.5-5.8M4 5v4h4" />
+      <path d="M12 8v4l3 2" />
+    </svg>
+  );
+}
+
 export function ArrowUpIcon({ size = 18 }: IconProps) {
   return (
     <svg aria-hidden="true" fill="none" height={size} stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24" width={size}>

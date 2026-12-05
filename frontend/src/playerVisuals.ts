@@ -14,7 +14,7 @@ export function formatTime(seconds: number | undefined): string {
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
-export function trackInitials(track: Track): string {
+export function trackInitials(track: Pick<Track, "title">): string {
   const words = track.title
     .split(/\s+/)
     .filter((word) => /[\p{L}\p{N}]/u.test(word));
@@ -25,7 +25,7 @@ export function trackInitials(track: Track): string {
   return initials || "SR";
 }
 
-export function trackAccent(track: Track): string {
+export function trackAccent(track: Pick<Track, "id">): string {
   let hash = 0;
   for (const character of track.id) {
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
@@ -33,7 +33,7 @@ export function trackAccent(track: Track): string {
   return ACCENTS[hash % ACCENTS.length];
 }
 
-export function artStyle(track: Track): CSSProperties {
+export function artStyle(track: Pick<Track, "id">): CSSProperties {
   return {
     "--art-accent": trackAccent(track),
     "--track-accent": trackAccent(track),

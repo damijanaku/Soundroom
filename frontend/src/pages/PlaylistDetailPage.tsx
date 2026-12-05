@@ -18,6 +18,7 @@ import {
   PlayIcon,
   RemoveIcon,
 } from "../components/playerIcons";
+import { FavoriteButton } from "../components/FavoriteButton";
 import { usePlayer } from "../player";
 import { artStyle, formatTime, trackInitials } from "../playerVisuals";
 import type { PlaylistDetail, PlaylistItem, Track } from "../types";
@@ -394,6 +395,7 @@ export function PlaylistDetailPage() {
                       </span>
                     </button>
                     <span className="playlist-item-actions">
+                      <FavoriteButton track={track} size={15} />
                       <button
                         type="button"
                         className="playlist-icon-button playlist-item-play-action"

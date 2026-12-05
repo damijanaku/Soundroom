@@ -6,6 +6,7 @@ import {
   rangeStyle,
   trackInitials,
 } from "../playerVisuals";
+import { FavoriteButton } from "./FavoriteButton";
 import {
   CloseIcon,
   ExpandIcon,
@@ -162,6 +163,12 @@ export function PlayerBar() {
       </div>
 
       <div className="player-bar-tools">
+        {!isPending && (
+          <FavoriteButton
+            track={currentTrack}
+            className="favorite-button-bar"
+          />
+        )}
         <button
           type="button"
           className="player-queue-button"

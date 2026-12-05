@@ -398,7 +398,10 @@ export function playerReducer(
       ) {
         return state;
       }
-      return withIndex(state, state.queue, state.currentIndex + 1);
+      return {
+        ...withIndex(state, state.queue, state.currentIndex + 1),
+        playToken: state.playToken + 1,
+      };
 
     case "previous":
       if (state.currentIndex < 0 || isPending(state)) {
@@ -407,11 +410,17 @@ export function playerReducer(
       if (state.currentIndex === 0) {
         return { ...state, currentTime: 0 };
       }
-      return withIndex(state, state.queue, state.currentIndex - 1);
+      return {
+        ...withIndex(state, state.queue, state.currentIndex - 1),
+        playToken: state.playToken + 1,
+      };
 
     case "ended":
       if (state.currentIndex < state.queue.length - 1) {
-        return withIndex(state, state.queue, state.currentIndex + 1, true);
+        return {
+          ...withIndex(state, state.queue, state.currentIndex + 1, true),
+          playToken: state.playToken + 1,
+        };
       }
       return { ...state, isPlaying: false, currentTime: state.duration };
 

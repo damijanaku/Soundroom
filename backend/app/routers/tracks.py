@@ -29,6 +29,7 @@ from ..schemas import TrackOut, TrackPage
 from ..storage import EmptyUpload, UploadTooLarge, save_upload_to_temp
 from ..streaming import InvalidRange, parse_range_header
 from ..text import normalize_text
+from ..user_tracks import favorite_track_ids
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
@@ -60,7 +61,13 @@ def _empty_page(page: int) -> TrackPage:
     )
 
 
-def _track_out(track: Track, artist: Artist, album: Album | None) -> TrackOut:
+def _track_out(
+    track: Track,
+    artist: Artist,
+    album: Album | None,
+    *,
+    is_favorite: bool = False,
+) -> TrackOut:
     return TrackOut(
         id=track.id,
         title=track.title,
@@ -71,6 +78,7 @@ def _track_out(track: Track, artist: Artist, album: Album | None) -> TrackOut:
         mime_type=track.mime_type,
         source_type=track.source_type,
         is_available=track.is_available,
+        is_favorite=is_favorite,
         created_at=track.created_at,
     )
 
@@ -79,7 +87,7 @@ def _track_out(track: Track, artist: Artist, album: Album | None) -> TrackOut:
 def list_tracks(
     q: str | None = Query(default=None, max_length=MAX_SEARCH_LENGTH),
     page: int = Query(default=1, ge=1),
-    _: AuthContext = Depends(get_current_auth),
+    ctx: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> TrackPage:
     raw_query = (q or "").strip()
@@ -91,20 +99,14 @@ def list_tracks(
     if normalized_query:
         filters.append(
             or_(
-                Track.normalized_title.contains(
-                    normalized_query, autoescape=True
-                ),
-                Artist.normalized_name.contains(
-                    normalized_query, autoescape=True
-                ),
+                Track.normalized_title.contains(normalized_query, autoescape=True),
+                Artist.normalized_name.contains(normalized_query, autoescape=True),
             )
         )
 
     total = (
         db.scalar(
-            select(func.count(Track.id))
-            .join(Artist, Track.artist_id == Artist.id)
-            .where(*filters)
+            select(func.count(Track.id)).join(Artist, Track.artist_id == Artist.id).where(*filters)
         )
         or 0
     )
@@ -125,10 +127,16 @@ def list_tracks(
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     ).all()
+    favorites = favorite_track_ids(db, ctx.user.id, [track.id for track in tracks])
 
     return TrackPage(
         items=[
-            _track_out(track, track.artist, track.album)
+            _track_out(
+                track,
+                track.artist,
+                track.album,
+                is_favorite=track.id in favorites,
+            )
             for track in tracks
         ],
         page=page,
@@ -141,7 +149,7 @@ def list_tracks(
 @router.get("/{track_id}", response_model=TrackOut)
 def get_track(
     track_id: UUID,
-    _: AuthContext = Depends(get_current_auth),
+    ctx: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> TrackOut:
     track = db.scalar(
@@ -154,7 +162,12 @@ def get_track(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Track not found",
         )
-    return _track_out(track, track.artist, track.album)
+    return _track_out(
+        track,
+        track.artist,
+        track.album,
+        is_favorite=track.id in favorite_track_ids(db, ctx.user.id, [track.id]),
+    )
 
 
 @router.get("/{track_id}/stream")
@@ -190,9 +203,7 @@ def stream_track(
     range_header = request.headers.get("range")
     try:
         byte_range = (
-            parse_range_header(range_header, file_size)
-            if range_header is not None
-            else None
+            parse_range_header(range_header, file_size) if range_header is not None else None
         )
     except InvalidRange as exc:
         raise HTTPException(
@@ -300,10 +311,7 @@ async def upload_track(
     except UploadTooLarge as exc:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=(
-                "File is too large. "
-                f"Maximum allowed size is {settings.max_upload_mb} MB."
-            ),
+            detail=(f"File is too large. Maximum allowed size is {settings.max_upload_mb} MB."),
         ) from exc
     except EmptyUpload as exc:
         raise HTTPException(
@@ -326,9 +334,7 @@ async def upload_track(
         final_year = release_year if release_year is not None else metadata.release_year
 
         missing = [
-            name
-            for name, value in (("title", final_title), ("artist", final_artist))
-            if not value
+            name for name, value in (("title", final_title), ("artist", final_artist)) if not value
         ]
         if missing:
             raise HTTPException(
@@ -363,18 +369,13 @@ async def upload_track(
                 detail="Title is required.",
             )
 
-        if (
-            db.scalar(select(Track.id).where(Track.audio_sha256 == sha256))
-            is not None
-        ):
+        if db.scalar(select(Track.id).where(Track.audio_sha256 == sha256)) is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This recording is already in the library.",
             )
 
-        artist_obj = db.scalar(
-            select(Artist).where(Artist.normalized_name == normalized_artist)
-        )
+        artist_obj = db.scalar(select(Artist).where(Artist.normalized_name == normalized_artist))
         if artist_obj is None:
             artist_obj = Artist(
                 name=final_artist,

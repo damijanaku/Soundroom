@@ -32,6 +32,39 @@ Ob vsaki spremembi v veji `main` in pri zahtevah za združitev cevovod preveri z
 | [06 – Wireframes](docs/06-wireframes.md) | Osnutki uporabniškega vmesnika |
 | [ADR](docs/adr/) | Arhitekturne odločitve po predlogi MADR |
 
+## Agentno programiranje
+
+Za delo z agentom v tem projektu uporabljamo **OpenCode**. Zaženite ga iz korena repozitorija, da naloži projektno konfiguracijo in navodila:
+
+```bash
+cd Soundroom
+opencode
+```
+
+OpenCode lahko uporablja GitHub MCP za delo z repozitoriji, issue-i in pull requesti. Za to nastavite osebni žeton v okolju istega terminala, preden zaženete OpenCode; žetona ne zapisujte v repozitorij:
+
+```bash
+export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..."
+opencode mcp list
+opencode
+```
+
+GitHub MCP je neobvezen; lokalno delo z datotekami ne zahteva žetona. Konfiguracija v `opencode.json` uporablja okoljsko spremenljivko `GITHUB_PERSONAL_ACCESS_TOKEN` za glavo `Authorization`.
+
+### Datoteke za agenta
+
+| Pot | Namen |
+|---|---|
+| `AGENTS.md` | Projektna navodila: arhitektura, konvencije, varnost, preverjanja in zaščitene datoteke. |
+| `opencode.json` | Konfiguracija OpenCodea, GitHub MCP in dovoljenja za orodja. |
+| `.opencode/plugins/format-on-edit/index.js` | Vtičnik, ki po urejanju izbranih izvornih datotek sproži oblikovanje. |
+| `.opencode/scripts/format-changed.sh` | Zažene Ruff za Python oziroma ESLint za TypeScript/JavaScript. |
+| `.opencode/skills/add-api-endpoint/SKILL.md` | Postopek za dodajanje zaledne API dostopne točke. |
+| `.opencode/skills/add-frontend-page/SKILL.md` | Postopek za dodajanje strani odjemalca. |
+| `.opencode/skills/write-project-tests/SKILL.md` | Projektni napotki za pisanje testov. |
+
+Vtičnik za oblikovanje je pomožni postopek po urejanju; pred oddajo sprememb še vedno zaženite preverjanja, navedena v razdelku »Testi in preverjanje«.
+
 ## Tehnološki sklad
 
 | Področje | Tehnologije |

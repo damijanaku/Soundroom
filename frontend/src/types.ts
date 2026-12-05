@@ -39,7 +39,32 @@ export interface Track {
   mime_type: string;
   source_type: TrackSource;
   is_available: boolean;
+  is_favorite: boolean;
   created_at: string;
+}
+
+export interface FavoriteState {
+  track_id: string;
+  is_favorite: boolean;
+}
+
+export interface ListeningHistoryEntry {
+  id: string;
+  track_id: string | null;
+  title: string;
+  artist_name: string;
+  album_title: string | null;
+  duration_seconds: number | null;
+  played_at: string;
+  is_available: boolean;
+}
+
+export interface ListeningHistoryPage {
+  items: ListeningHistoryEntry[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
 }
 
 export interface TrackPage {

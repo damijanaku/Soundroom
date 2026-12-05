@@ -16,6 +16,7 @@ import {
   discoverRadio,
   getImportJob,
   getTrack,
+  recordListening,
 } from "./api";
 import { ACTIVE_IMPORT_STATUSES } from "./importStatus";
 import {
@@ -92,6 +93,15 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
+const HISTORY_THRESHOLD = 0.5;
+
+function createHistoryPlaybackKey(trackId: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${trackId}:${crypto.randomUUID()}`;
+  }
+  return `${trackId}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
   const [queuedImports, setQueuedImports] = useState<QueuedImport[]>([]);
@@ -101,6 +111,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const userPausedRef = useRef(false);
   const interruptedRef = useRef(false);
   const lastPlayTokenRef = useRef(state.playToken);
+  const historyPlaybackRef = useRef<{ key: string; logged: boolean } | null>(
+    null,
+  );
+  const historyPlaybackIdentityRef = useRef<string | null>(null);
   const importRequestRef = useRef(0);
   const aliveRef = useRef(true);
   const recommendationEnabledRef = useRef(false);
@@ -529,6 +543,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               mime_type: "audio/mpeg",
               source_type: "youtube",
               is_available: false,
+              is_favorite: false,
               created_at: new Date().toISOString(),
               pending: true,
               origin: "auto",
@@ -574,6 +589,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         mime_type: "audio/mpeg",
         source_type: "youtube",
         is_available: false,
+        is_favorite: false,
         created_at: new Date().toISOString(),
         pending: true,
         thumbnail_url: candidate.thumbnail_url,
@@ -791,6 +807,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           mime_type: "audio/mpeg",
           source_type: "youtube",
           is_available: false,
+          is_favorite: false,
           created_at: new Date().toISOString(),
           pending: true,
           pending_status: null,
@@ -1296,6 +1313,42 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       state.currentTime,
       state.duration > 0 ? state.duration : currentTrack.duration_seconds,
     );
+  }, [currentTrack, state.currentTime, state.duration]);
+
+  useEffect(() => {
+    if (!currentTrack || currentTrack.pending) {
+      historyPlaybackRef.current = null;
+      historyPlaybackIdentityRef.current = null;
+      return;
+    }
+    const identity = `${currentTrack.id}:${state.playToken}`;
+    if (historyPlaybackIdentityRef.current === identity) {
+      return;
+    }
+    historyPlaybackIdentityRef.current = identity;
+    historyPlaybackRef.current = {
+      key: createHistoryPlaybackKey(currentTrack.id),
+      logged: false,
+    };
+  }, [currentTrack, state.playToken]);
+
+  useEffect(() => {
+    const playback = historyPlaybackRef.current;
+    if (!playback || playback.logged || !currentTrack || currentTrack.pending) {
+      return;
+    }
+    const duration =
+      state.duration > 0 ? state.duration : currentTrack.duration_seconds;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return;
+    }
+    if (state.currentTime / duration < HISTORY_THRESHOLD) {
+      return;
+    }
+    playback.logged = true;
+    void recordListening(currentTrack.id, playback.key).catch(() => {
+      // The listening log must never interrupt playback.
+    });
   }, [currentTrack, state.currentTime, state.duration]);
 
   useEffect(() => {

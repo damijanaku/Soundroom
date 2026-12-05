@@ -28,13 +28,14 @@ from ..schemas import (
     RadioResponse,
     TrackOut,
 )
+from ..user_tracks import favorite_track_ids
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/discover", tags=["discover"])
 
 
-def _track_out(track: Track) -> TrackOut:
+def _track_out(track: Track, favorite_ids: set) -> TrackOut:
     return TrackOut(
         id=track.id,
         title=track.title,
@@ -45,16 +46,17 @@ def _track_out(track: Track) -> TrackOut:
         mime_type=track.mime_type,
         source_type=track.source_type,
         is_available=track.is_available,
+        is_favorite=track.id in favorite_ids,
         created_at=track.created_at,
     )
 
 
-def _recommendation_out(recommendation) -> DiscoverRecommendation:
+def _recommendation_out(recommendation, favorite_ids: set) -> DiscoverRecommendation:
     return DiscoverRecommendation(
         title=recommendation.title,
         artist=recommendation.artist,
         local_track=(
-            _track_out(recommendation.local_track)
+            _track_out(recommendation.local_track, favorite_ids)
             if recommendation.local_track is not None
             else None
         ),
@@ -97,9 +99,7 @@ def _similar_tracks_for_seed(
             break
 
     if not fallback:
-        for index, track in enumerate(
-            client.get_artist_top_tracks(artist, limit=10)
-        ):
+        for index, track in enumerate(client.get_artist_top_tracks(artist, limit=10)):
             fallback.append(
                 SimilarTrack(
                     title=track.title,
@@ -109,6 +109,7 @@ def _similar_tracks_for_seed(
             )
 
     return fallback[:SIMILAR_LIMIT]
+
 
 def get_lastfm_client(
     settings: Settings = Depends(get_settings),
@@ -151,7 +152,7 @@ def _lastfm_failure(exc: Exception) -> HTTPException:
 @router.post("/similar", response_model=DiscoverResponse)
 def discover_similar(
     payload: DiscoverRequest,
-    _: AuthContext = Depends(require_csrf),
+    ctx: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_db),
     client: LastfmClient = Depends(get_lastfm_client),
 ) -> DiscoverResponse:
@@ -192,17 +193,18 @@ def discover_similar(
     except LastfmError as exc:
         raise _lastfm_failure(exc) from exc
 
+    local_tracks = _load_local_tracks(db)
     recommendations = build_recommendations(
         seed_refs,
         similar_by_seed,
-        _load_local_tracks(db),
+        local_tracks,
         limit=RESULT_LIMIT,
     )
+    favorite_ids = favorite_track_ids(db, ctx.user.id, [track.id for track in local_tracks])
     return DiscoverResponse(
         seeds=payload.seed_track_ids,
         recommendations=[
-            _recommendation_out(recommendation)
-            for recommendation in recommendations
+            _recommendation_out(recommendation, favorite_ids) for recommendation in recommendations
         ],
     )
 
@@ -210,7 +212,7 @@ def discover_similar(
 @router.post("/radio", response_model=RadioResponse)
 def discover_radio(
     payload: RadioRequest,
-    _: AuthContext = Depends(require_csrf),
+    ctx: AuthContext = Depends(require_csrf),
     db: Session = Depends(get_db),
     client: LastfmClient = Depends(get_lastfm_client),
 ) -> RadioResponse:
@@ -239,15 +241,15 @@ def discover_radio(
     except LastfmError as exc:
         raise _lastfm_failure(exc) from exc
 
+    local_tracks = _load_local_tracks(db)
     recommendations = build_recommendations(
         seed_refs,
         similar_by_seed,
-        _load_local_tracks(db),
+        local_tracks,
         limit=RESULT_LIMIT + len(payload.exclude),
     )
-    excluded_identities = {
-        song_identity(item.artist, item.title) for item in payload.exclude
-    }
+    favorite_ids = favorite_track_ids(db, ctx.user.id, [track.id for track in local_tracks])
+    excluded_identities = {song_identity(item.artist, item.title) for item in payload.exclude}
     recommendations = [
         recommendation
         for recommendation in recommendations
@@ -259,7 +261,6 @@ def discover_radio(
     ][: payload.limit]
     return RadioResponse(
         recommendations=[
-            _recommendation_out(recommendation)
-            for recommendation in recommendations
+            _recommendation_out(recommendation, favorite_ids) for recommendation in recommendations
         ],
     )
