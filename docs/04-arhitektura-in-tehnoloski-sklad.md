@@ -69,6 +69,19 @@ Način produkcijskega gostovanja ni predpisan. Docker Compose je izbran za ponov
 
 Ollama ni del osnovnega `docker-compose.yml`. Za samodejno potrjevanje uvozov jo zaženite z `docker compose -f docker-compose.ollama.yml up -d` in namestite model z `docker compose -f docker-compose.ollama.yml --profile llm-setup run --rm ollama-pull`. Delavec uporablja `OLLAMA_BASE_URL` iz `.env`; brez dosegljive Ollame opravila ostanejo v uredniškem pregledu.
 
+## Razvojni agent in MCP strežnik
+
+Za delo z agentom OpenCode je v `opencode.json` vključen oddaljeni MCP strežnik GitHub (`https://api.githubcopilot.com/mcp/`). Agent prek njega bere repozitorij, pregleduje pull requeste in issue-e ter odpira pull requeste; uporablja se pri razvoju, ne v delovanju aplikacije.
+
+Poverilnice niso zapisane v konfiguraciji. Strežnik se avtenticira z osebnim žetonom GitHub, ki ga agent prebere iz okoljske spremenljivke `GITHUB_PERSONAL_ACCESS_TOKEN`. Žeton naj bo fine-grained, omejen na repozitorij Soundroom in na potrebne pravice (Contents, Pull requests, Issues, Metadata) ter z omejeno veljavnostjo. Hranimo ga v lupinskem okolju (npr. `~/.zshrc` ali `direnv`), ne v repozitoriju.
+
+```bash
+export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..."
+opencode mcp list   # ✓ github connected
+```
+
+Primer uporabe: agent z orodjem `github_get_me` preveri prijavljenega uporabnika, z `github_list_pull_requests` pregleda odprte PR-je in z `github_create_pull_request` odpre pull request. Pravila v `opencode.json` (`permissions`) dodatno prepovedujejo branje `.env` in drugih skrivnosti ter nevarne lupinske ukaze.
+
 ## Tehnološki sklad
 
 | Področje | Izbor za prvo različico |
