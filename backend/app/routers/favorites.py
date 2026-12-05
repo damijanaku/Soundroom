@@ -18,6 +18,8 @@ router = APIRouter(tags=["favorites"])
 def _track_out(track: Track) -> TrackOut:
     return TrackOut(
         id=track.id,
+        artist_id=track.artist_id,
+        album_id=track.album_id,
         title=track.title,
         artist_name=track.artist.name,
         album_title=track.album.title if track.album else None,
@@ -27,6 +29,7 @@ def _track_out(track: Track) -> TrackOut:
         source_type=track.source_type,
         is_available=track.is_available,
         is_favorite=True,
+        tags=[tag.name for tag in track.tags],
         created_at=track.created_at,
     )
 

@@ -9,7 +9,7 @@ Soundroom je odzivna PWA za osebno glasbeno knjižnico: React/TypeScript na odje
    - UI: <http://localhost:5173>
    - API dokumentacija: <http://localhost:8000/docs>
    - zdravstvena točka: <http://localhost:8000/api/health>
-3. Backend ob zagonu samodejno izvede `alembic upgrade head` in `python -m app.seed`.
+3. Lokalna storitev backend v `docker-compose.yml` pred zagonom API-ja izvede `alembic upgrade head` in `python -m app.seed`. To velja za lokalni Compose, ne samodejno za produkcijo.
 4. Zaustavitev: `docker compose down`; z `docker compose down -v` izbrišete tudi podatke v volumnu `pgdata`.
 
 Ollama ni del osnovnega Composea. Po potrebi jo zaženite ločeno:
@@ -54,6 +54,7 @@ Testi zaledja uporabljajo začasno bazo SQLite v pomnilniku (`backend/tests/conf
 - Cevovod je v `.github/workflows/ci-cd.yml` (ne `cd-cd.yml`). Sproži se ob pushu v `main` in ob pull requestu v `main`.
 - Zaporedje preverjanj: Ruff (`backend`), ESLint (`frontend`), build odjemalca in slike zaledja, testi odjemalca in zaledja. Za PR se ustvari artifact; na `main` se pripravi še Vercel production artifact.
 - Ob uspešnem pushu v `main` se odjemalec namesti na Vercel (`soundroom-six.vercel.app`, konfiguracija `vercel.json`), slika zaledja se objavi v GitHub Container Registry, nato pa se prek deploy hooka sproži namestitev zaledja na Render.
+- Predpostavka, da deploy sam izvede migracije, ni varna: trenutni `backend/Dockerfile` zažene samo Uvicorn, migracijski ukaz iz `docker-compose.yml` pa velja le za Compose. Pred spremembo podatkovne sheme preverite dejanski Render Start Command oziroma pre-deploy nastavitev in določite, kako se bo produkcijska migracija izvedla. Produkcijske nastavitve so zaščitene; pred njihovim spreminjanjem pridobite izrecno potrditev uporabnika.
 - Potrebne GitHub skrivnosti: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `RENDER_DEPLOY_HOOK_URL`; spremenljivka okolja `VERCEL_SITE_URL`. Skrivnosti ne sodijo v repozitorij.
 - `vercel.json` preusmeri `/api/:path*` na nameščeni Render backend. Produkcijska konfiguracija se ne spreminja brez izrecne potrditve.
 - Lokalna zgraditev: `cd frontend && npm run build`; `docker compose build`; posamezna slika zaledja z `docker build -t soundroom-backend ./backend`.

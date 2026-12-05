@@ -31,6 +31,8 @@ export type TrackSource = "upload" | "youtube";
 
 export interface Track {
   id: string;
+  artist_id?: string;
+  album_id?: string | null;
   title: string;
   artist_name: string;
   album_title: string | null;
@@ -40,7 +42,50 @@ export interface Track {
   source_type: TrackSource;
   is_available: boolean;
   is_favorite: boolean;
+  tags?: string[];
   created_at: string;
+}
+
+export interface ArtistSummary {
+  id: string;
+  name: string;
+}
+
+export interface AlbumSummary {
+  id: string;
+  title: string;
+  release_year: number | null;
+  track_count: number;
+}
+
+export interface AlbumFilterOption extends AlbumSummary {
+  artist_id: string;
+  artist_name: string;
+}
+
+export interface TagOption {
+  id: string;
+  name: string;
+}
+
+export interface CatalogFilterOptions {
+  artists: ArtistSummary[];
+  albums: AlbumFilterOption[];
+  years: number[];
+  tags: TagOption[];
+}
+
+export interface ArtistDetail extends ArtistSummary {
+  albums: AlbumSummary[];
+  tracks: TrackPage;
+}
+
+export interface AlbumDetail {
+  id: string;
+  title: string;
+  release_year: number | null;
+  artist: ArtistSummary;
+  tracks: TrackPage;
 }
 
 export interface FavoriteState {

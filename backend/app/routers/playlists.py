@@ -27,6 +27,8 @@ router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 def _track_out(track: Track, favorite_ids: set[UUID]) -> TrackOut:
     return TrackOut(
         id=track.id,
+        artist_id=track.artist_id,
+        album_id=track.album_id,
         title=track.title,
         artist_name=track.artist.name,
         album_title=track.album.title if track.album else None,
@@ -36,6 +38,7 @@ def _track_out(track: Track, favorite_ids: set[UUID]) -> TrackOut:
         source_type=track.source_type,
         is_available=track.is_available,
         is_favorite=track.id in favorite_ids,
+        tags=[tag.name for tag in track.tags],
         created_at=track.created_at,
     )
 

@@ -6,6 +6,7 @@ from .routers import (
     admin_settings,
     admin_users,
     auth,
+    catalog,
     discover,
     editor_imports,
     favorites,
@@ -31,6 +32,7 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(catalog.router)
     app.include_router(admin_users.router)
     app.include_router(admin_settings.router)
     app.include_router(import_jobs.router)

@@ -7,7 +7,11 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { deleteTrack, listTracks } from "../api";
+import {
+  deleteTrack,
+  getCatalogFilters,
+  listTracks,
+} from "../api";
 import { useAuth } from "../auth";
 import { ImportRequest } from "../components/ImportRequest";
 import { FavoriteButton } from "../components/FavoriteButton";
@@ -42,6 +46,12 @@ export function LibraryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = (searchParams.get("q") ?? "").trim();
   const page = pageNumber(searchParams.get("page"));
+  const artistId = searchParams.get("artist_id") ?? undefined;
+  const albumId = searchParams.get("album_id") ?? undefined;
+  const yearValue = searchParams.get("year");
+  const year = yearValue ? Number.parseInt(yearValue, 10) : undefined;
+  const tagIds = searchParams.getAll("tag_ids").sort();
+  const hasFilters = Boolean(artistId || albumId || yearValue || tagIds.length);
   const [input, setInput] = useState(query);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -63,20 +73,43 @@ export function LibraryPage() {
       return;
     }
     const timer = window.setTimeout(() => {
-      const next = new URLSearchParams();
+      const next = new URLSearchParams(searchParams);
       if (trimmed) {
         next.set("q", trimmed);
+      } else {
+        next.delete("q");
       }
+      next.delete("page");
       setSearchParams(next, { replace: true });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [input, query, setSearchParams]);
+  }, [input, query, searchParams, setSearchParams]);
 
   const tooShort = query.length > 0 && query.length < 3;
   const isSearching = query.length >= 3;
+  const filtersQuery = useQuery({
+    queryKey: ["catalog-filters"],
+    queryFn: getCatalogFilters,
+  });
   const tracksQuery = useQuery({
-    queryKey: ["tracks", query, page],
-    queryFn: () => listTracks({ q: query || undefined, page }),
+    queryKey: [
+      "tracks",
+      query,
+      page,
+      artistId,
+      albumId,
+      year,
+      tagIds,
+    ],
+    queryFn: () =>
+      listTracks({
+        q: query || undefined,
+        page,
+        artistId,
+        albumId,
+        year,
+        tagIds,
+      }),
     enabled: !tooShort,
     placeholderData: keepPreviousData,
   });
@@ -105,6 +138,14 @@ export function LibraryPage() {
     !tracksQuery.isLoading &&
     !tracksQuery.isFetching &&
     !isSearching &&
+    !hasFilters &&
+    total === 0;
+  const showEmptyFilters =
+    !tooShort &&
+    !tracksQuery.isError &&
+    !tracksQuery.isLoading &&
+    !tracksQuery.isFetching &&
+    hasFilters &&
     total === 0;
 
   useEffect(() => {
@@ -113,28 +154,68 @@ export function LibraryPage() {
       tracksQuery.data.total_pages > 0 &&
       page > tracksQuery.data.total_pages
     ) {
-      const next = new URLSearchParams();
-      if (query) {
-        next.set("q", query);
-      }
+      const next = new URLSearchParams(searchParams);
       next.set("page", String(tracksQuery.data.total_pages));
       setSearchParams(next, { replace: true });
     }
-  }, [page, query, setSearchParams, tracksQuery.data]);
+  }, [page, searchParams, setSearchParams, tracksQuery.data]);
 
   function applySearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = input.trim();
-    const next = new URLSearchParams();
+    const next = new URLSearchParams(searchParams);
     if (trimmed) {
       next.set("q", trimmed);
+    } else {
+      next.delete("q");
     }
+    next.delete("page");
     setSearchParams(next, { replace: true });
   }
 
   function clearSearch() {
     setInput("");
-    setSearchParams(new URLSearchParams(), { replace: true });
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    next.delete("page");
+    setSearchParams(next, { replace: true });
+  }
+
+  function updateFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value) {
+      next.set(key, value);
+    } else {
+      next.delete(key);
+    }
+    next.delete("page");
+    setSearchParams(next);
+  }
+
+  function updateTagFilter(tagId: string, checked: boolean) {
+    const next = new URLSearchParams(searchParams);
+    const selected = new Set(next.getAll("tag_ids"));
+    if (checked) {
+      selected.add(tagId);
+    } else {
+      selected.delete(tagId);
+    }
+    next.delete("tag_ids");
+    for (const id of [...selected].sort()) {
+      next.append("tag_ids", id);
+    }
+    next.delete("page");
+    setSearchParams(next);
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("artist_id");
+    next.delete("album_id");
+    next.delete("year");
+    next.delete("tag_ids");
+    next.delete("page");
+    setSearchParams(next);
   }
 
   function goToPage(nextPage: number) {
@@ -196,6 +277,8 @@ export function LibraryPage() {
     statusText = "Type at least 3 characters to search.";
   } else if (tracksQuery.isFetching) {
     statusText = "Searching the shelves…";
+  } else if (hasFilters) {
+    statusText = `${total} ${total === 1 ? "recording matches" : "recordings match"} the filters`;
   } else if (isSearching) {
     statusText = `${total} ${total === 1 ? "match" : "matches"} for “${query}”`;
   }
@@ -265,6 +348,96 @@ export function LibraryPage() {
         </div>
       </section>
 
+      <section className="catalog-filter-panel" aria-label="Filter the catalog">
+        <div className="catalog-filter-selects">
+          <label className="field">
+            <span>Artist</span>
+            <select
+              aria-label="Filter by artist"
+              value={artistId ?? ""}
+              onChange={(event) => updateFilter("artist_id", event.target.value)}
+              disabled={filtersQuery.isLoading}
+            >
+              <option value="">All artists</option>
+              {(filtersQuery.data?.artists ?? []).map((artist) => (
+                <option key={artist.id} value={artist.id}>
+                  {artist.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Album</span>
+            <select
+              aria-label="Filter by album"
+              value={albumId ?? ""}
+              onChange={(event) => updateFilter("album_id", event.target.value)}
+              disabled={filtersQuery.isLoading}
+            >
+              <option value="">All albums</option>
+              {(filtersQuery.data?.albums ?? []).map((album) => (
+                <option key={album.id} value={album.id}>
+                  {album.title} · {album.artist_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Release year</span>
+            <select
+              aria-label="Filter by year"
+              value={yearValue ?? ""}
+              onChange={(event) => updateFilter("year", event.target.value)}
+              disabled={filtersQuery.isLoading}
+            >
+              <option value="">All years</option>
+              {(filtersQuery.data?.years ?? []).map((optionYear) => (
+                <option key={optionYear} value={optionYear}>
+                  {optionYear}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <fieldset className="catalog-tag-filters">
+          <legend>Genres</legend>
+          {filtersQuery.data?.tags.length ? (
+            <div className="catalog-tag-options">
+              {filtersQuery.data.tags.map((tag) => (
+                <label key={tag.id} className="catalog-tag-option">
+                  <input
+                    type="checkbox"
+                    checked={tagIds.includes(tag.id)}
+                    onChange={(event) =>
+                      updateTagFilter(tag.id, event.target.checked)
+                    }
+                  />
+                  <span>{tag.name}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="catalog-filter-note">
+              No genre tags are available in the catalog yet.
+            </p>
+          )}
+        </fieldset>
+        {filtersQuery.isError && (
+          <p className="catalog-filter-error" role="alert">
+            Catalog filters could not be loaded.
+          </p>
+        )}
+        {hasFilters && (
+          <button
+            type="button"
+            className="button button-quiet button-small catalog-clear-filters"
+            onClick={clearFilters}
+          >
+            Clear filters
+          </button>
+        )}
+      </section>
+
       {tooShort && (
         <div className="panel search-hint" role="status">
           <span className="eyebrow">Search / Minimum three characters</span>
@@ -292,13 +465,37 @@ export function LibraryPage() {
             No matches for “{query}”.
           </h2>
           <p>Try another title or artist, or browse the full archive.</p>
-          <ImportRequest query={query} />
+          {!hasFilters && <ImportRequest query={query} />}
           <button
             type="button"
             className="button button-quiet"
             onClick={clearSearch}
           >
             Clear search
+          </button>
+          {hasFilters && (
+            <button
+              type="button"
+              className="button button-quiet"
+              onClick={clearFilters}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
+
+      {showEmptyFilters && (
+        <div className="panel search-empty" role="status">
+          <span className="eyebrow">Catalog / No matches</span>
+          <h2>No recordings match these filters.</h2>
+          <p>Remove one or more filters to see more of the archive.</p>
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={clearFilters}
+          >
+            Clear filters
           </button>
         </div>
       )}
@@ -400,12 +597,7 @@ export function LibraryPage() {
                 key={track.id}
                 style={artStyle(track)}
               >
-                <button
-                  type="button"
-                  className="track-play-surface"
-                  onClick={() => handleTrackAction("play", track)}
-                  aria-label={`Play ${track.title}`}
-                >
+                <div className="track-play-surface">
                   <span className="track-number mono">
                     {String((page - 1) * pageSize + index + 1).padStart(2, "0")}
                   </span>
@@ -415,14 +607,29 @@ export function LibraryPage() {
                   <span className="track-main">
                     <strong>{track.title}</strong>
                     <span>
-                      {track.artist_name}
-                      {track.album_title ? ` · ${track.album_title}` : ""}
+                      {track.artist_id ? (
+                        <Link to={`/artists/${track.artist_id}`}>
+                          {track.artist_name}
+                        </Link>
+                      ) : (
+                        track.artist_name
+                      )}
+                      {track.album_title && track.album_id ? (
+                        <>
+                          {" · "}
+                          <Link to={`/albums/${track.album_id}`}>
+                            {track.album_title}
+                          </Link>
+                        </>
+                      ) : track.album_title ? (
+                        ` · ${track.album_title}`
+                      ) : null}
                     </span>
                   </span>
                   <span className="track-duration mono">
                     {formatDuration(track.duration_seconds)}
                   </span>
-                </button>
+                </div>
                 <span className="track-actions">
                   <button
                     type="button"

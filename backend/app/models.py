@@ -6,11 +6,13 @@ from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
+    Column,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
+    Table,
     UniqueConstraint,
     Uuid,
     func,
@@ -21,6 +23,24 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+
+track_tags = Table(
+    "track_tags",
+    Base.metadata,
+    Column(
+        "track_id",
+        Uuid,
+        ForeignKey("tracks.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "tag_id",
+        Uuid,
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+Index("ix_track_tags_tag_id", track_tags.c.tag_id)
 
 
 class UserRole(StrEnum):
@@ -147,6 +167,25 @@ class Track(Base):
 
     artist: Mapped[Artist] = relationship(back_populates="tracks")
     album: Mapped[Album | None] = relationship(back_populates="tracks")
+    tags: Mapped[list[Tag]] = relationship(
+        secondary=track_tags,
+        back_populates="tracks",
+        lazy="selectin",
+    )
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("normalized_name", name="uq_tags_normalized_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    tracks: Mapped[list[Track]] = relationship(
+        secondary=track_tags,
+        back_populates="tags",
+    )
 
 
 class Playlist(Base):

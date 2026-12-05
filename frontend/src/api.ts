@@ -2,6 +2,9 @@ import type {
   AppSettings,
   AppSettingsUpdateInput,
   AuthResponse,
+  AlbumDetail,
+  ArtistDetail,
+  CatalogFilterOptions,
   DiscoverResponse,
   FavoriteState,
   ImportCandidateSelectionInput,
@@ -154,9 +157,17 @@ export async function updateUser(
 export async function listTracks({
   q,
   page = 1,
+  artistId,
+  albumId,
+  year,
+  tagIds = [],
 }: {
   q?: string;
   page?: number;
+  artistId?: string;
+  albumId?: string;
+  year?: number;
+  tagIds?: string[];
 } = {}): Promise<TrackPage> {
   const params = new URLSearchParams();
   if (q) {
@@ -165,8 +176,35 @@ export async function listTracks({
   if (page > 1) {
     params.set("page", String(page));
   }
+  if (artistId) {
+    params.set("artist_id", artistId);
+  }
+  if (albumId) {
+    params.set("album_id", albumId);
+  }
+  if (year) {
+    params.set("year", String(year));
+  }
+  for (const tagId of tagIds) {
+    params.append("tag_ids", tagId);
+  }
   const query = params.toString();
   return request<TrackPage>(`/api/tracks${query ? `?${query}` : ""}`);
+}
+
+export async function getCatalogFilters(): Promise<CatalogFilterOptions> {
+  return request<CatalogFilterOptions>("/api/catalog/filters");
+}
+
+export async function getArtist(
+  id: string,
+  page = 1,
+): Promise<ArtistDetail> {
+  return request<ArtistDetail>(`/api/artists/${id}?page=${page}`);
+}
+
+export async function getAlbum(id: string, page = 1): Promise<AlbumDetail> {
+  return request<AlbumDetail>(`/api/albums/${id}?page=${page}`);
 }
 
 export async function getTrack(id: string): Promise<Track> {
