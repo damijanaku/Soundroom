@@ -20,11 +20,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from ..catalog_tags import attach_track_tags
 from ..config import Settings, get_settings
 from ..db import get_db
 from ..deps import AuthContext, get_current_auth, require_csrf, require_roles
 from ..metadata import InvalidMp3Error, read_mp3_metadata
-from ..models import Album, Artist, Track, TrackSource, UserRole
+from ..models import Album, Artist, Track, TrackSource, UserRole, track_tags
 from ..schemas import TrackOut, TrackPage
 from ..storage import EmptyUpload, UploadTooLarge, save_upload_to_temp
 from ..streaming import InvalidRange, parse_range_header
@@ -70,6 +71,8 @@ def _track_out(
 ) -> TrackOut:
     return TrackOut(
         id=track.id,
+        artist_id=track.artist_id,
+        album_id=track.album_id,
         title=track.title,
         artist_name=artist.name,
         album_title=album.title if album is not None else None,
@@ -79,6 +82,7 @@ def _track_out(
         source_type=track.source_type,
         is_available=track.is_available,
         is_favorite=is_favorite,
+        tags=[tag.name for tag in track.tags],
         created_at=track.created_at,
     )
 
@@ -87,6 +91,10 @@ def _track_out(
 def list_tracks(
     q: str | None = Query(default=None, max_length=MAX_SEARCH_LENGTH),
     page: int = Query(default=1, ge=1),
+    artist_id: UUID | None = Query(default=None),
+    album_id: UUID | None = Query(default=None),
+    year: int | None = Query(default=None, ge=1900, le=2100),
+    tag_ids: list[UUID] = Query(default=[]),
     ctx: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> TrackPage:
@@ -96,6 +104,21 @@ def list_tracks(
         return _empty_page(page)
 
     filters = [Track.is_available.is_(True)]
+    if artist_id is not None:
+        filters.append(Track.artist_id == artist_id)
+    if album_id is not None:
+        filters.append(Track.album_id == album_id)
+    if year is not None:
+        filters.append(Album.release_year == year)
+    selected_tag_ids = set(tag_ids)
+    if selected_tag_ids:
+        matching_track_ids = (
+            select(track_tags.c.track_id)
+            .where(track_tags.c.tag_id.in_(selected_tag_ids))
+            .group_by(track_tags.c.track_id)
+            .having(func.count(func.distinct(track_tags.c.tag_id)) == len(selected_tag_ids))
+        )
+        filters.append(Track.id.in_(matching_track_ids))
     if normalized_query:
         filters.append(
             or_(
@@ -106,7 +129,10 @@ def list_tracks(
 
     total = (
         db.scalar(
-            select(func.count(Track.id)).join(Artist, Track.artist_id == Artist.id).where(*filters)
+            select(func.count(Track.id))
+            .join(Artist, Track.artist_id == Artist.id)
+            .outerjoin(Album, Track.album_id == Album.id)
+            .where(*filters)
         )
         or 0
     )
@@ -121,6 +147,7 @@ def list_tracks(
     tracks = db.scalars(
         select(Track)
         .join(Artist, Track.artist_id == Artist.id)
+        .outerjoin(Album, Track.album_id == Album.id)
         .options(joinedload(Track.artist), joinedload(Track.album))
         .where(*filters)
         .order_by(*order_by)
@@ -423,6 +450,8 @@ async def upload_track(
 
         try:
             db.add(track)
+            db.flush()
+            attach_track_tags(db, track, metadata.tags)
             db.commit()
         except IntegrityError as exc:
             db.rollback()

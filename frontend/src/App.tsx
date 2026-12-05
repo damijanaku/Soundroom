@@ -5,6 +5,8 @@ import { AdminRoute, EditorRoute, ProtectedRoute } from "./auth";
 import { AppLayout } from "./components/AppLayout";
 import { AdminSettingsPage } from "./pages/AdminSettingsPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
+import { AlbumPage } from "./pages/AlbumPage";
+import { ArtistPage } from "./pages/ArtistPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { FavoritesPage } from "./pages/FavoritesPage";
 import { HistoryPage } from "./pages/HistoryPage";
@@ -35,6 +37,8 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route element={<AppLayout />}>
                 <Route path="/library" element={<LibraryPage />} />
+                <Route path="/artists/:artistId" element={<ArtistPage />} />
+                <Route path="/albums/:albumId" element={<AlbumPage />} />
                 <Route path="/favorites" element={<FavoritesPage />} />
                 <Route path="/history" element={<HistoryPage />} />
                 <Route path="/playlists" element={<PlaylistsPage />} />

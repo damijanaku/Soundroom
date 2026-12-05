@@ -16,6 +16,7 @@ class AudioMetadata:
     artist: str | None
     album: str | None
     release_year: int | None
+    tags: tuple[str, ...]
     duration_seconds: int
 
 
@@ -43,6 +44,23 @@ def _release_year(tags) -> int | None:
     return year if 1900 <= year <= 2100 else None
 
 
+def _genre_tags(tags) -> tuple[str, ...]:
+    if tags is None:
+        return ()
+    frame = tags.get("TCON")
+    values = getattr(frame, "text", None) if frame is not None else None
+    if not values:
+        return ()
+
+    genres: dict[str, str] = {}
+    for value in values:
+        for candidate in re.split(r"[;\n]+", str(value)):
+            name = candidate.strip()[:100]
+            if name:
+                genres.setdefault(name.casefold(), name)
+    return tuple(genres.values())
+
+
 def read_mp3_metadata(path: Path) -> AudioMetadata:
     try:
         audio = MP3(path)
@@ -58,5 +76,6 @@ def read_mp3_metadata(path: Path) -> AudioMetadata:
         artist=_tag_text(audio.tags, "TPE1"),
         album=_tag_text(audio.tags, "TALB"),
         release_year=_release_year(audio.tags),
+        tags=_genre_tags(audio.tags),
         duration_seconds=duration_seconds,
     )

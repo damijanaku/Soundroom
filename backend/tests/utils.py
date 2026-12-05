@@ -2,11 +2,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from mutagen.id3 import TALB, TDRC, TIT2, TPE1
+from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1
 from mutagen.mp3 import MP3
 from sqlalchemy import select
 
-from app.models import Artist, Track, TrackSource
+from app.models import Album, Artist, Tag, Track, TrackSource
 from app.text import normalize_text
 
 ADMIN_EMAIL = "admin@example.com"
@@ -25,6 +25,7 @@ def make_mp3(
     artist: str = "Test Artist",
     album: str = "Test Album",
     year: int = 2026,
+    genres: tuple[str, ...] = (),
 ) -> bytes:
     path.write_bytes(MP3_FRAME * 20)
     if with_tags:
@@ -34,6 +35,8 @@ def make_mp3(
         audio.tags.add(TPE1(encoding=3, text=artist))
         audio.tags.add(TALB(encoding=3, text=album))
         audio.tags.add(TDRC(encoding=3, text=str(year)))
+        if genres:
+            audio.tags.add(TCON(encoding=3, text=list(genres)))
         audio.save()
     return path.read_bytes()
 
@@ -88,6 +91,9 @@ def seed_track(
     artist_name: str = "Test Artist",
     duration_seconds: int = 180,
     is_available: bool = True,
+    album_title: str | None = None,
+    release_year: int | None = None,
+    tag_names: tuple[str, ...] = (),
 ) -> Track:
     normalized_artist = normalize_text(artist_name)
     artist = db_session.scalar(select(Artist).where(Artist.normalized_name == normalized_artist))
@@ -100,9 +106,30 @@ def seed_track(
         db_session.add(artist)
         db_session.flush()
 
+    album = None
+    if album_title is not None:
+        album = db_session.scalar(
+            select(Album).where(
+                Album.artist_id == artist.id,
+                Album.title == album_title,
+            )
+        )
+        if album is None:
+            album = Album(
+                id=uuid4(),
+                artist_id=artist.id,
+                title=album_title,
+                release_year=release_year,
+            )
+            db_session.add(album)
+            db_session.flush()
+        elif album.release_year is None and release_year is not None:
+            album.release_year = release_year
+
     track = Track(
         id=uuid4(),
         artist_id=artist.id,
+        album_id=album.id if album else None,
         title=title,
         normalized_title=normalize_text(title),
         duration_seconds=duration_seconds,
@@ -113,5 +140,17 @@ def seed_track(
         is_available=is_available,
     )
     db_session.add(track)
+    for tag_name in tag_names:
+        normalized_name = normalize_text(tag_name)
+        tag = db_session.scalar(select(Tag).where(Tag.normalized_name == normalized_name))
+        if tag is None:
+            tag = Tag(
+                id=uuid4(),
+                name=tag_name,
+                normalized_name=normalized_name,
+            )
+            db_session.add(tag)
+            db_session.flush()
+        track.tags.append(tag)
     db_session.commit()
     return track

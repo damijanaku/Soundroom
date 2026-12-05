@@ -78,6 +78,8 @@ class UserUpdate(BaseModel):
 
 class TrackOut(BaseModel):
     id: UUID
+    artist_id: UUID
+    album_id: UUID | None
     title: str
     artist_name: str
     album_title: str | None
@@ -87,6 +89,7 @@ class TrackOut(BaseModel):
     source_type: TrackSource
     is_available: bool
     is_favorite: bool = False
+    tags: list[str] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -101,6 +104,50 @@ class TrackPage(BaseModel):
     page_size: int
     total: int
     total_pages: int
+
+
+class ArtistSummary(BaseModel):
+    id: UUID
+    name: str
+
+
+class AlbumSummary(BaseModel):
+    id: UUID
+    title: str
+    release_year: int | None
+    track_count: int
+
+
+class AlbumFilterOption(AlbumSummary):
+    artist_id: UUID
+    artist_name: str
+
+
+class TagOption(BaseModel):
+    id: UUID
+    name: str
+
+
+class CatalogFilterOptions(BaseModel):
+    artists: list[ArtistSummary]
+    albums: list[AlbumFilterOption]
+    years: list[int]
+    tags: list[TagOption]
+
+
+class ArtistDetail(BaseModel):
+    id: UUID
+    name: str
+    albums: list[AlbumSummary]
+    tracks: TrackPage
+
+
+class AlbumDetail(BaseModel):
+    id: UUID
+    title: str
+    release_year: int | None
+    artist: ArtistSummary
+    tracks: TrackPage
 
 
 class AppSettingsOut(BaseModel):
