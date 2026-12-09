@@ -2,6 +2,15 @@
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
+      "soundroom": {
+        "type": "local",
+        "command": ["npm", "--prefix", "mcp-server", "run", "start"],
+        "environment": {
+          "SOUNDROOM_API_URL": "{env:SOUNDROOM_API_URL}",
+          "SOUNDROOM_AGENT_EMAIL": "{env:SOUNDROOM_AGENT_EMAIL}",
+          "SOUNDROOM_AGENT_PASSWORD": "{env:SOUNDROOM_AGENT_PASSWORD}"
+        }
+      },
       "github": {
         "type": "remote",
         "url": "https://api.githubcopilot.com/mcp/",
