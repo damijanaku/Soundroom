@@ -3,7 +3,17 @@ line-length = 101
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+select = ["E", "F", "I", "UP", "B", "C90", "SIM", "PLR0912", "PLR0915"]
+# B008: FastAPI dependency wiring relies on calls in argument defaults.
+# B905: explicit zip(strict=...) is not mandated for existing zip call sites.
+ignore = ["B008", "B905"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
+
+[tool.ruff.lint.pylint]
+max-branches = 20
+max-statements = 80
 
 [tool.ruff.format]
 quote-style = "double"

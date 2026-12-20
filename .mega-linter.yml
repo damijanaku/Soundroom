@@ -1,0 +1,80 @@
+VALIDATE_ALL_CODEBASE: false
+IGNORE_GITIGNORED_FILES: true
+
+# Required code quality, duplication and security checks.
+ENABLE_LINTERS:
+  - JAVASCRIPT_ES
+  - JSX_ESLINT
+  - TYPESCRIPT_ES
+  - TSX_ESLINT
+  - PYTHON_RUFF
+  # Duplicated code detection
+  - COPYPASTE_JSCPD
+  # Security rules for the stack and agent-shortcut rules
+  - REPOSITORY_SEMGREP
+  # Known vulnerabilities in dependencies
+  - REPOSITORY_TRIVY
+
+# Keep installed dependencies, generated output and build artifacts out of scans.
+ADDITIONAL_EXCLUDED_DIRECTORIES:
+  - node_modules
+  - dist
+  - coverage
+  - htmlcov
+  - build
+  - .venv
+  - venv
+  - __pycache__
+  - .pytest_cache
+  - .ruff_cache
+  - .mypy_cache
+  - .vite
+  - dev-dist
+  - data
+  - test-results
+  - playwright-report
+  - blob-report
+  - megalinter-reports
+
+PRE_COMMANDS:
+  - command: npm ci --prefix frontend --include=dev --ignore-scripts --no-audit --no-fund
+    cwd: workspace
+    run_before_linters: true
+    continue_if_failed: false
+
+JAVASCRIPT_ES_CONFIG_FILE: frontend/eslint.megalinter.config.js
+JAVASCRIPT_ES_CLI_EXECUTABLE: frontend/node_modules/.bin/eslint
+JAVASCRIPT_ES_CLI_LINT_MODE: list_of_files
+JSX_ESLINT_CONFIG_FILE: frontend/eslint.megalinter.config.js
+JSX_ESLINT_CLI_EXECUTABLE: frontend/node_modules/.bin/eslint
+JSX_ESLINT_CLI_LINT_MODE: list_of_files
+TYPESCRIPT_ES_CONFIG_FILE: frontend/eslint.megalinter.config.js
+TYPESCRIPT_ES_CLI_EXECUTABLE: frontend/node_modules/.bin/eslint
+TYPESCRIPT_ES_CLI_LINT_MODE: list_of_files
+TSX_ESLINT_CONFIG_FILE: frontend/eslint.megalinter.config.js
+TSX_ESLINT_CLI_EXECUTABLE: frontend/node_modules/.bin/eslint
+TSX_ESLINT_CLI_LINT_MODE: list_of_files
+
+PYTHON_RUFF_CONFIG_FILE: backend/pyproject.toml
+PYTHON_RUFF_CLI_LINT_MODE: list_of_files
+
+COPYPASTE_JSCPD_CONFIG_FILE: .jscpd.json
+
+REPOSITORY_SEMGREP_RULESETS:
+  - p/python
+  - p/javascript
+  - p/typescript
+  - p/react
+  - p/owasp-top-ten
+  - .semgrep/agent-shortcuts.yml
+
+REPOSITORY_TRIVY_COMMAND_REMOVE_ARGUMENTS:
+  - --scanners
+  - vuln,misconfig
+REPOSITORY_TRIVY_ARGUMENTS:
+  - --scanners
+  - vuln
+
+MARKDOWN_SUMMARY_REPORTER: true
+GITHUB_COMMENT_REPORTER: false
+REPORTERS_MARKDOWN_TYPE: simple
