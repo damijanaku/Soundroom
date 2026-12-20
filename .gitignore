@@ -59,3 +59,8 @@ frontend/android/app/src/main/assets/public/
 frontend/android/app/src/main/assets/capacitor.config.json
 frontend/android/app/src/main/assets/capacitor.plugins.json
 frontend/android/app/src/main/res/xml/config.xml
+
+frontend/test-results
+frontend/playwright-report
+frontend/blob-report
+!frontend/e2e/fixtures/*.mp3
