@@ -1,0 +1,7 @@
+.github/
+.opencode/
+docs/
+mcp-server/
+data/
+Dockerfile
+**/Dockerfile

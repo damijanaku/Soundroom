@@ -1,0 +1,120 @@
+rules:
+  - id: agent-shortcut-empty-catch
+    languages:
+      - javascript
+      - typescript
+    message: >-
+      Empty catch blocks hide failures. Handle the error, rethrow it, or log it
+      explicitly instead of leaving a development shortcut in the code.
+    severity: ERROR
+    # Match only truly empty catch blocks; commented catches are intentional handling.
+    pattern-regex: catch\s*(?:\([^)]*\))?\s*\{\s*\}
+    metadata:
+      category: correctness
+      technology:
+        - javascript
+        - typescript
+
+  - id: agent-shortcut-empty-except-pass
+    languages:
+      - python
+    message: >-
+      Empty `except ...: pass` blocks hide failures. Handle the exception, rethrow
+      it, or log it explicitly instead of leaving a development shortcut in the code.
+    severity: ERROR
+    pattern-either:
+      - pattern: |
+          try:
+              ...
+          except $EXC:
+              pass
+      - pattern: |
+          try:
+              ...
+          except $EXC as $ERR:
+              pass
+      - pattern: |
+          try:
+              ...
+          except:
+              pass
+    metadata:
+      category: correctness
+      technology:
+        - python
+
+  - id: agent-shortcut-not-implemented
+    languages:
+      - python
+    message: >-
+      Unfinished implementation detected (`NotImplementedError`). Complete the
+      implementation or remove the unfinished code before merging.
+    severity: ERROR
+    pattern-either:
+      - pattern: raise NotImplementedError
+      - pattern: raise NotImplementedError(...)
+    metadata:
+      category: correctness
+      technology:
+        - python
+
+  - id: agent-shortcut-not-implemented-js
+    languages:
+      - javascript
+      - typescript
+    message: >-
+      Unfinished implementation detected (`not implemented` error). Complete the
+      implementation or remove the unfinished code before merging.
+    severity: ERROR
+    patterns:
+      - pattern: throw new Error($MSG)
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: (?i).*not\s+implemented.*
+    metadata:
+      category: correctness
+      technology:
+        - javascript
+        - typescript
+
+  - id: agent-shortcut-skipped-or-focused-test-js
+    languages:
+      - javascript
+      - typescript
+    message: >-
+      Skipped or focused test detected. Remove `.skip`/`.only` before merging so
+      tests are not silently omitted from CI.
+    severity: ERROR
+    pattern-either:
+      - pattern: test.skip(...)
+      - pattern: test.only(...)
+      - pattern: it.skip(...)
+      - pattern: it.only(...)
+      - pattern: describe.skip(...)
+      - pattern: describe.only(...)
+      - pattern: test.describe.skip(...)
+      - pattern: test.describe.only(...)
+      - pattern: test.describe.serial.skip(...)
+      - pattern: test.describe.serial.only(...)
+    metadata:
+      category: correctness
+      technology:
+        - javascript
+        - typescript
+
+  - id: agent-shortcut-skipped-test-python
+    languages:
+      - python
+    message: >-
+      Skipped test detected. Remove `pytest.mark.skip`/`skipif` or `pytest.skip`
+      before merging so tests are not silently omitted from CI.
+    severity: ERROR
+    pattern-either:
+      - pattern: pytest.skip(...)
+      - pattern: "@pytest.mark.skip"
+      - pattern: "@pytest.mark.skip(...)"
+      - pattern: "@pytest.mark.skipif(...)"
+    metadata:
+      category: correctness
+      technology:
+        - python
