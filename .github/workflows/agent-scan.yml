@@ -1,0 +1,309 @@
+name: Snyk Agent Scan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "SKILL.md"
+      - "**/SKILL.md"
+      - "skill.md"
+      - "**/skill.md"
+      - ".mcp.json"
+      - "**/.mcp.json"
+      - ".github/mcp.json"
+      - "opencode.json"
+      - "opencode.jsonc"
+      - ".opencode/opencode.json"
+      - ".opencode/opencode.jsonc"
+      - ".opencode/skills/**"
+      - ".github/skills/**"
+      - ".claude/skills/**"
+      - ".cursor/mcp.json"
+      - ".cursor/skills/**"
+      - ".vscode/mcp.json"
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+env:
+  SNYK_AGENT_SCAN_VERSION: "0.7.4"
+
+jobs:
+  agent-scan:
+    name: Snyk Agent Scan
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Snyk Agent Scan
+        run: pip install uv
+      - name: Collect agent configuration targets
+        id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          targets=()
+          for path in \
+            .mcp.json \
+            .github/mcp.json \
+            opencode.json \
+            opencode.jsonc \
+            .opencode/opencode.json \
+            .opencode/opencode.jsonc \
+            .cursor/mcp.json \
+            .vscode/mcp.json; do
+            if [ -f "$path" ]; then
+              targets+=("$path")
+            fi
+          done
+          for directory in .opencode/skills .github/skills .claude/skills .cursor/skills; do
+            if [ -d "$directory" ]; then
+              targets+=("$directory")
+            fi
+          done
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "has_targets=false" >> "$GITHUB_OUTPUT"
+            printf 'No agent configuration targets found.\n'
+            exit 0
+          fi
+          printf '%s\n' "${targets[@]}" > agent-scan-targets.list
+          echo "has_targets=true" >> "$GITHUB_OUTPUT"
+          printf 'Scanning targets:\n'
+          printf ' - %s\n' "${targets[@]}"
+      - name: Run Snyk Agent Scan
+        id: scan
+        if: steps.targets.outputs.has_targets == 'true'
+        shell: bash
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+          AGENT_SCAN_ENVIRONMENT: ci
+          AGENT_SCAN_CI_HOSTNAME: github-actions
+        run: |
+          set -uo pipefail
+          mapfile -t targets < agent-scan-targets.list
+          # stdin is /dev/null so the interactive per-server consent prompt
+          # receives EOF and declines every MCP server. Never pass
+          # --dangerously-run-mcp-servers here: MCP servers must not be started
+          # or contacted by pull request scans.
+          set +e
+          uvx "snyk-agent-scan@${SNYK_AGENT_SCAN_VERSION}" --json "${targets[@]}" \
+            < /dev/null > agent-scan-results.json 2> agent-scan.log
+          status=$?
+          set -e
+          echo "exit_code=${status}" >> "$GITHUB_OUTPUT"
+          cat agent-scan.log
+      - name: Build pull request comment
+        if: always() && steps.targets.outputs.has_targets == 'true'
+        shell: bash
+        env:
+          SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit_code }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          marker = "<!-- snyk-agent-scan-results -->"
+          run_url = (
+              f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
+              f"{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/"
+              f"{os.environ.get('GITHUB_RUN_ID', '')}"
+          )
+          exit_code = os.environ.get("SCAN_EXIT_CODE", "")
+
+
+          def shorten(value, limit=400):
+              text = " ".join(str(value).split())
+              if len(text) <= limit:
+                  return text
+              return text[: limit - 1] + "…"
+
+
+          targets_path = Path("agent-scan-targets.list")
+          targets = (
+              [line.strip() for line in targets_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+              if targets_path.exists()
+              else []
+          )
+
+          results_path = Path("agent-scan-results.json")
+          raw = results_path.read_text(encoding="utf-8", errors="replace").strip() if results_path.exists() else ""
+          data = None
+          if raw:
+              try:
+                  data = json.loads(raw)
+              except json.JSONDecodeError:
+                  data = None
+
+          lines = [marker]
+
+          def add_risks(risk_indexes):
+              for risk_name, risk in sorted(risk_indexes.items()):
+                  details = []
+                  if isinstance(risk, dict):
+                      score = risk.get("score")
+                      evidence = risk.get("evidence")
+                      if score is not None:
+                          details.append(f"score {score}")
+                      if evidence:
+                          details.append(shorten(evidence))
+                  suffix = f" — {'; '.join(details)}" if details else ""
+                  lines.append(f"  - `{risk_name}`{suffix}")
+
+          if not isinstance(data, dict) or not isinstance(data.get("scan_path_responses"), list):
+              lines += [
+                  "## Snyk Agent Scan: ❌ scan did not complete",
+                  "",
+                  "Snyk Agent Scan did not produce a JSON report.",
+              ]
+              if exit_code:
+                  lines.append(f"Exit code: `{exit_code}`")
+              log_path = Path("agent-scan.log")
+              if log_path.exists():
+                  log_text = log_path.read_text(encoding="utf-8", errors="replace").strip()
+                  if log_text:
+                      lines += [
+                          "",
+                          "<details><summary>Scanner output (tail)</summary>",
+                          "",
+                          "```text",
+                          log_text[-4000:],
+                          "```",
+                          "</details>",
+                      ]
+          else:
+              responses = data["scan_path_responses"]
+              risk_count = 0
+              skipped_servers = 0
+              error_count = 0
+
+              for response in responses:
+                  path = response.get("path") or "(unknown path)"
+                  lines += ["", f"### `{path}`"]
+
+                  path_error = response.get("error")
+                  if isinstance(path_error, dict) and path_error:
+                      error_count += 1
+                      message = path_error.get("message") or path_error.get("category") or "configuration error"
+                      lines.append(f"- ❌ Configuration error: {shorten(message)}")
+
+                  servers = response.get("server_risks") or []
+                  skills = response.get("skill_risks") or []
+                  if not servers and not skills and not path_error:
+                      lines.append("- No MCP servers or skills discovered.")
+
+                  for server in servers:
+                      name = server.get("name") or "(unnamed server)"
+                      error = server.get("error") or {}
+                      category = error.get("category") if isinstance(error, dict) else None
+                      risks = server.get("risk_indexes") or {}
+                      if category == "user_declined":
+                          skipped_servers += 1
+                          lines.append(
+                              f"- **MCP server `{name}`** — not started; MCP server launch is "
+                              "disabled on pull requests (consent declined)."
+                          )
+                      elif error:
+                          error_count += 1
+                          message = (
+                              error.get("message") or error.get("category") or "inspection error"
+                              if isinstance(error, dict)
+                              else str(error)
+                          )
+                          lines.append(f"- **MCP server `{name}`** — ❌ {shorten(message)}")
+                      elif risks:
+                          risk_count += len(risks)
+                          lines.append(f"- **MCP server `{name}`** — ⚠️ {len(risks)} risk(s):")
+                          add_risks(risks)
+                      else:
+                          lines.append(f"- **MCP server `{name}`** — ✅ no risks reported")
+
+                  for skill in skills:
+                      name = skill.get("name") or "(unnamed skill)"
+                      error = skill.get("error") or {}
+                      risks = skill.get("risk_indexes") or {}
+                      if error:
+                          error_count += 1
+                          message = (
+                              error.get("message") or error.get("category") or "inspection error"
+                              if isinstance(error, dict)
+                              else str(error)
+                          )
+                          lines.append(f"- **Skill `{name}`** — ❌ {shorten(message)}")
+                      elif risks:
+                          risk_count += len(risks)
+                          lines.append(f"- **Skill `{name}`** — ⚠️ {len(risks)} risk(s):")
+                          add_risks(risks)
+                      else:
+                          lines.append(f"- **Skill `{name}`** — ✅ no risks reported")
+
+              if risk_count:
+                  heading = f"## Snyk Agent Scan: ⚠️ {risk_count} risk(s) reported"
+              elif exit_code not in ("", "0"):
+                  heading = f"## Snyk Agent Scan: ⚠️ scanner exited with code {exit_code}"
+              elif error_count:
+                  heading = f"## Snyk Agent Scan: ⚠️ {error_count} operational error(s)"
+              else:
+                  heading = "## Snyk Agent Scan: ✅ no risks reported"
+
+              lines.insert(1, heading)
+              lines.insert(
+                  2,
+                  "",
+              )
+              lines.insert(
+                  3,
+                  "MCP configurations are parsed without starting or contacting MCP servers on pull "
+                  "requests. Entries marked \"not started\" are expected. This check reports findings "
+                  "and does not block the pull request.",
+              )
+              if targets:
+                  rendered_targets = ", ".join(f"`{target}`" for target in targets)
+                  lines.insert(4, "")
+                  lines.insert(5, f"**Scanned targets:** {rendered_targets}")
+
+          lines += ["", f"[View workflow run]({run_url})"]
+          body = "\n".join(lines).strip() + "\n"
+          if len(body) > 60000:
+              body = body[:59000] + "\n\n_Report truncated; see the workflow log for full details._\n"
+          Path("agent-scan-comment.md").write_text(body, encoding="utf-8")
+          PY
+      - name: Comment Snyk Agent Scan results on pull request
+        if: always() && steps.targets.outputs.has_targets == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- snyk-agent-scan-results -->";
+            const body = fs.existsSync("agent-scan-comment.md")
+              ? fs.readFileSync("agent-scan-comment.md", "utf8")
+              : `${marker}\n## Snyk Agent Scan\n\nNo scan report was generated. See the workflow log for details.`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

@@ -104,3 +104,5 @@ cd frontend && npm run lint
 - [ ] New behavior has a regression test.
 - [ ] Existing tests were not weakened just to make them pass.
 - [ ] No test depends on the real time, network, local `.env`, or execution order.
+
+Report the exact commands you ran and their outcomes in the final summary.
