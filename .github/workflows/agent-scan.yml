@@ -1,4 +1,4 @@
-name: Snyk Agent Scan
+name: MCP Scanner
 
 on:
   pull_request:
@@ -24,17 +24,20 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 env:
-  SNYK_AGENT_SCAN_VERSION: "0.7.4"
+  MCP_SCANNER_VERSION: "4.8.9"
 
 jobs:
-  agent-scan:
-    name: Snyk Agent Scan
+  scan:
+    name: Cisco MCP Scanner
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      has_targets: ${{ steps.targets.outputs.has_targets }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,249 +45,431 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Snyk Agent Scan
-        run: pip install uv
-      - name: Collect agent configuration targets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Cisco MCP Scanner
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "cisco-ai-mcp-scanner==${MCP_SCANNER_VERSION}"
+      - name: Install Soundroom MCP server dependencies
+        if: hashFiles('mcp-server/package-lock.json') != ''
+        run: npm ci --prefix mcp-server --ignore-scripts --no-audit --no-fund
+      - name: Collect and normalize MCP configuration targets
         id: targets
         shell: bash
         run: |
-          set -euo pipefail
-          targets=()
-          for path in \
-            .mcp.json \
-            .github/mcp.json \
-            opencode.json \
-            opencode.jsonc \
-            .opencode/opencode.json \
-            .opencode/opencode.jsonc \
-            .cursor/mcp.json \
-            .vscode/mcp.json; do
-            if [ -f "$path" ]; then
-              targets+=("$path")
-            fi
-          done
-          for directory in .opencode/skills .github/skills .claude/skills .cursor/skills; do
-            if [ -d "$directory" ]; then
-              targets+=("$directory")
-            fi
-          done
-          if [ "${#targets[@]}" -eq 0 ]; then
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          candidates = [
+              ".mcp.json",
+              ".github/mcp.json",
+              "opencode.json",
+              "opencode.jsonc",
+              ".opencode/opencode.json",
+              ".opencode/opencode.jsonc",
+              ".cursor/mcp.json",
+              ".vscode/mcp.json",
+          ]
+          config_dir = Path("agent-scan-configs")
+          config_dir.mkdir(exist_ok=True)
+          manifest = []
+          errors = []
+
+          for source in candidates:
+              source_path = Path(source)
+              if not source_path.is_file():
+                  continue
+              try:
+                  data = json.loads(source_path.read_text(encoding="utf-8"))
+              except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                  errors.append({"source": source, "error": str(exc)})
+                  continue
+              if not isinstance(data, dict):
+                  errors.append({"source": source, "error": "configuration root is not an object"})
+                  continue
+
+              servers = None
+              mcp = data.get("mcp")
+              if isinstance(mcp, dict) and isinstance(mcp.get("servers"), dict):
+                  servers = mcp["servers"]
+              elif isinstance(data.get("mcpServers"), dict):
+                  servers = data["mcpServers"]
+              elif isinstance(data.get("servers"), dict):
+                  servers = data["servers"]
+
+              if servers is not None:
+                  normalized_servers = {}
+                  for name, entry in servers.items():
+                      if not isinstance(entry, dict):
+                          continue
+                      if "url" in entry or "serverUrl" in entry:
+                          normalized = {
+                              "url": entry.get("url") or entry.get("serverUrl")
+                          }
+                          headers = entry.get("headers")
+                          if isinstance(headers, dict):
+                              normalized["headers"] = {
+                                  str(key): str(value)
+                                  for key, value in headers.items()
+                              }
+                          normalized_servers[str(name)] = normalized
+                      elif "command" in entry:
+                          raw_command = entry["command"]
+                          if isinstance(raw_command, list):
+                              if not raw_command:
+                                  continue
+                              command, args = str(raw_command[0]), [
+                                  str(value) for value in raw_command[1:]
+                              ]
+                          else:
+                              command = str(raw_command)
+                              args = [
+                                  str(value) for value in (entry.get("args") or [])
+                              ]
+                          normalized = {"command": command, "args": args}
+                          env = entry.get("environment")
+                          if env is None:
+                              env = entry.get("env")
+                          if isinstance(env, dict):
+                              normalized["env"] = {
+                                  str(key): str(value)
+                                  for key, value in env.items()
+                              }
+                          cwd = entry.get("cwd")
+                          if isinstance(cwd, str) and cwd:
+                              normalized["cwd"] = cwd
+                          normalized_servers[str(name)] = normalized
+                  data = {"mcpServers": normalized_servers}
+
+              index = len(manifest)
+              target_name = f"{index:02d}-{source_path.name}"
+              target_path = config_dir / target_name
+              target_path.write_text(
+                  json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                  encoding="utf-8",
+              )
+              manifest.append(
+                  {"index": index, "source": source, "scan_path": str(target_path)}
+              )
+
+          Path("agent-scan-manifest.json").write_text(
+              json.dumps(
+                  {"targets": manifest, "errors": errors},
+                  ensure_ascii=False,
+                  indent=2,
+              )
+              + "\n",
+              encoding="utf-8",
+          )
+          if manifest:
+              print("has_targets=true")
+              print("Targets:")
+              for item in manifest:
+                  print(f" - {item['source']} -> {item['scan_path']}")
+          else:
+              print("has_targets=false")
+              print("No MCP configuration targets found.")
+          for item in errors:
+              print(f"Configuration parse error in {item['source']}: {item['error']}")
+          PY
+          if [ -f agent-scan-manifest.json ] && python3 -c 'import json,sys; d=json.load(open("agent-scan-manifest.json")); sys.exit(0 if (d.get("targets") or d.get("errors")) else 1)'; then
+            echo "has_targets=true" >> "$GITHUB_OUTPUT"
+          else
             echo "has_targets=false" >> "$GITHUB_OUTPUT"
-            printf 'No agent configuration targets found.\n'
-            exit 0
           fi
-          printf '%s\n' "${targets[@]}" > agent-scan-targets.list
-          echo "has_targets=true" >> "$GITHUB_OUTPUT"
-          printf 'Scanning targets:\n'
-          printf ' - %s\n' "${targets[@]}"
-      - name: Run Snyk Agent Scan
+      - name: Run Cisco MCP Scanner
         id: scan
         if: steps.targets.outputs.has_targets == 'true'
         shell: bash
         env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-          AGENT_SCAN_ENVIRONMENT: ci
-          AGENT_SCAN_CI_HOSTNAME: github-actions
+          MCP_SCANNER_STDIO_TIMEOUT: "30"
         run: |
           set -uo pipefail
-          mapfile -t targets < agent-scan-targets.list
-          # stdin is /dev/null so the interactive per-server consent prompt
-          # receives EOF and declines every MCP server. Never pass
-          # --dangerously-run-mcp-servers here: MCP servers must not be started
-          # or contacted by pull request scans.
-          set +e
-          uvx "snyk-agent-scan@${SNYK_AGENT_SCAN_VERSION}" --json "${targets[@]}" \
-            < /dev/null > agent-scan-results.json 2> agent-scan.log
-          status=$?
-          set -e
-          echo "exit_code=${status}" >> "$GITHUB_OUTPUT"
-          cat agent-scan.log
-      - name: Build pull request comment
+          mkdir -p agent-scan-results
+          python3 - <<'PY' > agent-scan-targets.tsv
+          import json
+
+          data = json.load(open("agent-scan-manifest.json", encoding="utf-8"))
+          for item in data.get("targets", []):
+              print(f"{item['index']}\t{item['source']}\t{item['scan_path']}")
+          PY
+          while IFS=$'\t' read -r index source scan_path; do
+            [ -z "$index" ] && continue
+            set +e
+            timeout 180s mcp-scanner \
+              --log-level error \
+              --analyzers yara \
+              --format raw \
+              config --config-path "$scan_path" \
+              < /dev/null > "agent-scan-results/${index}.json" 2> "agent-scan-results/${index}.log"
+            status=$?
+            set -e
+            echo "$status" > "agent-scan-results/${index}.exit"
+            echo "$source" > "agent-scan-results/${index}.source"
+            echo "Scanned ${source} (exit ${status})"
+          done < agent-scan-targets.tsv
+      - name: Upload scan results
         if: always() && steps.targets.outputs.has_targets == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-scan-results
+          path: |
+            agent-scan-manifest.json
+            agent-scan-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  comment:
+    name: Comment MCP Scanner results
+    needs: scan
+    if: always() && needs.scan.outputs.has_targets == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Download scan results
+        uses: actions/download-artifact@v4
+        with:
+          name: agent-scan-results
+          path: agent-scan-artifact
+      - name: Build pull request comment
         shell: bash
-        env:
-          SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit_code }}
         run: |
           python3 - <<'PY'
           import json
           import os
+          import re
           from pathlib import Path
 
-          marker = "<!-- snyk-agent-scan-results -->"
+          marker = "<!-- cisco-mcp-scanner-results -->"
+          root = Path("agent-scan-artifact")
+          manifest = json.loads(
+              (root / "agent-scan-manifest.json").read_text(encoding="utf-8")
+          )
+          results_dir = root / "agent-scan-results"
           run_url = (
               f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/"
               f"{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/"
               f"{os.environ.get('GITHUB_RUN_ID', '')}"
           )
-          exit_code = os.environ.get("SCAN_EXIT_CODE", "")
 
+          def clean(value, limit=300):
+              text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "?", str(value))
+              text = " ".join(text.split())
+              if len(text) > limit:
+                  return text[: limit - 1] + "…"
+              return text
 
-          def shorten(value, limit=400):
-              text = " ".join(str(value).split())
-              if len(text) <= limit:
-                  return text
-              return text[: limit - 1] + "…"
-
-
-          targets_path = Path("agent-scan-targets.list")
-          targets = (
-              [line.strip() for line in targets_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-              if targets_path.exists()
-              else []
-          )
-
-          results_path = Path("agent-scan-results.json")
-          raw = results_path.read_text(encoding="utf-8", errors="replace").strip() if results_path.exists() else ""
-          data = None
-          if raw:
-              try:
-                  data = json.loads(raw)
-              except json.JSONDecodeError:
-                  data = None
+          def code(value):
+              return clean(value).replace("`", "'")
 
           lines = [marker]
+          details = []
+          finding_count = 0
+          unsafe_count = 0
+          incomplete_count = 0
+          error_count = 0
+          scanned_items = 0
 
-          def add_risks(risk_indexes):
-              for risk_name, risk in sorted(risk_indexes.items()):
-                  details = []
-                  if isinstance(risk, dict):
-                      score = risk.get("score")
-                      evidence = risk.get("evidence")
-                      if score is not None:
-                          details.append(f"score {score}")
-                      if evidence:
-                          details.append(shorten(evidence))
-                  suffix = f" — {'; '.join(details)}" if details else ""
-                  lines.append(f"  - `{risk_name}`{suffix}")
-
-          if not isinstance(data, dict) or not isinstance(data.get("scan_path_responses"), list):
-              lines += [
-                  "## Snyk Agent Scan: ❌ scan did not complete",
+          for item in manifest.get("errors", []):
+              error_count += 1
+              details += [
                   "",
-                  "Snyk Agent Scan did not produce a JSON report.",
+                  f"### `{code(item.get('source', '(unknown)'))}`",
+                  f"- ❌ Configuration could not be parsed: {clean(item.get('error', 'unknown error'))}",
               ]
-              if exit_code:
-                  lines.append(f"Exit code: `{exit_code}`")
-              log_path = Path("agent-scan.log")
-              if log_path.exists():
-                  log_text = log_path.read_text(encoding="utf-8", errors="replace").strip()
-                  if log_text:
-                      lines += [
-                          "",
-                          "<details><summary>Scanner output (tail)</summary>",
-                          "",
-                          "```text",
-                          log_text[-4000:],
-                          "```",
-                          "</details>",
-                      ]
+
+          targets = manifest.get("targets", [])
+          for target in targets:
+              index = target["index"]
+              source = target["source"]
+              details += ["", f"### `{code(source)}`"]
+              json_path = results_dir / f"{index}.json"
+              log_path = results_dir / f"{index}.log"
+              exit_path = results_dir / f"{index}.exit"
+              exit_code = (
+                  exit_path.read_text(encoding="utf-8", errors="replace").strip()
+                  if exit_path.exists()
+                  else ""
+              )
+              raw = (
+                  json_path.read_text(encoding="utf-8", errors="replace").strip()
+                  if json_path.exists()
+                  else ""
+              )
+              data = None
+              if raw:
+                  try:
+                      data = json.loads(raw)
+                  except json.JSONDecodeError:
+                      data = None
+
+              if not isinstance(data, dict) or not isinstance(
+                  data.get("scan_results"), list
+              ):
+                  error_count += 1
+                  details.append(
+                      "- ❌ Scan did not complete or produced no JSON report"
+                      + (f" (exit code `{clean(exit_code, 20)}`)." if exit_code else ".")
+                  )
+                  if log_path.exists():
+                      log_text = log_path.read_text(
+                          encoding="utf-8", errors="replace"
+                      ).strip()
+                      if log_text:
+                          details += [
+                              "",
+                              "<details><summary>Scanner log (tail)</summary>",
+                              "",
+                              "```text",
+                              clean(log_text[-3000:], 3000),
+                              "```",
+                              "</details>",
+                          ]
+                  continue
+
+              results = data.get("scan_results", [])
+              safe_items = [
+                  result
+                  for result in results
+                  if isinstance(result, dict) and result.get("is_safe") is True
+              ]
+              unsafe_items = [
+                  result
+                  for result in results
+                  if isinstance(result, dict) and result.get("is_safe") is False
+              ]
+              unknown_items = [
+                  result
+                  for result in results
+                  if isinstance(result, dict) and result.get("is_safe") is None
+              ]
+              scanned_items += len(results)
+              unsafe_count += len(unsafe_items)
+              incomplete_count += len(unknown_items)
+
+              if not results:
+                  details.append("- No MCP tools or servers were discovered.")
+              if safe_items:
+                  details.append(f"- ✅ {len(safe_items)} item(s) safe")
+
+              for result in unsafe_items:
+                  findings = result.get("findings")
+                  analyzers = findings.items() if isinstance(findings, dict) else []
+                  reported = False
+                  for analyzer, finding in analyzers:
+                      if not isinstance(finding, dict):
+                          continue
+                      total = finding.get("total_findings") or 0
+                      severity = str(finding.get("severity", "UNKNOWN"))
+                      if total <= 0:
+                          continue
+                      reported = True
+                      finding_count += int(total)
+                      name = result.get("tool_name") or "(unnamed item)"
+                      server = result.get("server_name")
+                      label = f"{server}/{name}" if server else name
+                      threats = finding.get("threat_names") or []
+                      details.append(
+                          f"- ⚠️ **`{code(label)}`** — `{code(analyzer)}`: "
+                          f"{clean(severity, 20)}, {clean(total, 20)} finding(s)"
+                      )
+                      summary = finding.get("threat_summary")
+                      if summary:
+                          details.append(f"  - Summary: {clean(summary)}")
+                      if isinstance(threats, list) and threats:
+                          rendered = ", ".join(clean(t, 80) for t in threats)
+                          details.append(f"  - Threats: {rendered}")
+                  if not reported:
+                      name = result.get("tool_name") or "(unnamed item)"
+                      server = result.get("server_name")
+                      label = f"{server}/{name}" if server else name
+                      finding_count += 1
+                      details.append(
+                          f"- ⚠️ **`{code(label)}`** — marked unsafe by scanner"
+                      )
+
+              for result in unknown_items:
+                  name = result.get("tool_name") or "(unnamed item)"
+                  server = result.get("server_name")
+                  label = f"{server}/{name}" if server else name
+                  errors = result.get("analyzer_errors") or []
+                  reason = ""
+                  if isinstance(errors, list) and errors:
+                      first = errors[0]
+                      if isinstance(first, dict):
+                          reason = clean(
+                              first.get("message") or first.get("analyzer") or "",
+                              160,
+                          )
+                  details.append(
+                      f"- ❌ **`{code(label)}`** — scan incomplete"
+                      + (f": {reason}" if reason else "")
+                  )
+
+              if exit_code not in ("", "0"):
+                  error_count += 1
+                  details.append(
+                      f"- Scanner exited with code `{clean(exit_code, 20)}`"
+                  )
+
+          if finding_count:
+              heading = f"## Cisco MCP Scanner: ⚠️ {finding_count} finding(s) reported"
+          elif error_count:
+              heading = (
+                  f"## Cisco MCP Scanner: ❌ {error_count} operational error(s)"
+              )
+          elif incomplete_count:
+              heading = (
+                  f"## Cisco MCP Scanner: ⚠️ {incomplete_count} incomplete item(s)"
+              )
           else:
-              responses = data["scan_path_responses"]
-              risk_count = 0
-              skipped_servers = 0
-              error_count = 0
+              heading = "## Cisco MCP Scanner: ✅ no findings reported"
 
-              for response in responses:
-                  path = response.get("path") or "(unknown path)"
-                  lines += ["", f"### `{path}`"]
-
-                  path_error = response.get("error")
-                  if isinstance(path_error, dict) and path_error:
-                      error_count += 1
-                      message = path_error.get("message") or path_error.get("category") or "configuration error"
-                      lines.append(f"- ❌ Configuration error: {shorten(message)}")
-
-                  servers = response.get("server_risks") or []
-                  skills = response.get("skill_risks") or []
-                  if not servers and not skills and not path_error:
-                      lines.append("- No MCP servers or skills discovered.")
-
-                  for server in servers:
-                      name = server.get("name") or "(unnamed server)"
-                      error = server.get("error") or {}
-                      category = error.get("category") if isinstance(error, dict) else None
-                      risks = server.get("risk_indexes") or {}
-                      if category == "user_declined":
-                          skipped_servers += 1
-                          lines.append(
-                              f"- **MCP server `{name}`** — not started; MCP server launch is "
-                              "disabled on pull requests (consent declined)."
-                          )
-                      elif error:
-                          error_count += 1
-                          message = (
-                              error.get("message") or error.get("category") or "inspection error"
-                              if isinstance(error, dict)
-                              else str(error)
-                          )
-                          lines.append(f"- **MCP server `{name}`** — ❌ {shorten(message)}")
-                      elif risks:
-                          risk_count += len(risks)
-                          lines.append(f"- **MCP server `{name}`** — ⚠️ {len(risks)} risk(s):")
-                          add_risks(risks)
-                      else:
-                          lines.append(f"- **MCP server `{name}`** — ✅ no risks reported")
-
-                  for skill in skills:
-                      name = skill.get("name") or "(unnamed skill)"
-                      error = skill.get("error") or {}
-                      risks = skill.get("risk_indexes") or {}
-                      if error:
-                          error_count += 1
-                          message = (
-                              error.get("message") or error.get("category") or "inspection error"
-                              if isinstance(error, dict)
-                              else str(error)
-                          )
-                          lines.append(f"- **Skill `{name}`** — ❌ {shorten(message)}")
-                      elif risks:
-                          risk_count += len(risks)
-                          lines.append(f"- **Skill `{name}`** — ⚠️ {len(risks)} risk(s):")
-                          add_risks(risks)
-                      else:
-                          lines.append(f"- **Skill `{name}`** — ✅ no risks reported")
-
-              if risk_count:
-                  heading = f"## Snyk Agent Scan: ⚠️ {risk_count} risk(s) reported"
-              elif exit_code not in ("", "0"):
-                  heading = f"## Snyk Agent Scan: ⚠️ scanner exited with code {exit_code}"
-              elif error_count:
-                  heading = f"## Snyk Agent Scan: ⚠️ {error_count} operational error(s)"
-              else:
-                  heading = "## Snyk Agent Scan: ✅ no risks reported"
-
-              lines.insert(1, heading)
-              lines.insert(
-                  2,
+          target_names = ", ".join(
+              f"`{code(target['source'])}`" for target in targets
+          )
+          lines += [
+              heading,
+              "",
+              "MCP configurations are scanned on pull requests with the YARA analyzer "
+              "only (no API keys, no LLM calls, and no repository secrets are passed to "
+              "the scanner). Findings are reported for awareness and do not block the "
+              "pull request; remote servers that require credentials may be reported "
+              "as incomplete.",
+          ]
+          if target_names:
+              lines += ["", f"**Scanned targets:** {target_names}"]
+          if targets:
+              lines += [
                   "",
-              )
-              lines.insert(
-                  3,
-                  "MCP configurations are parsed without starting or contacting MCP servers on pull "
-                  "requests. Entries marked \"not started\" are expected. This check reports findings "
-                  "and does not block the pull request.",
-              )
-              if targets:
-                  rendered_targets = ", ".join(f"`{target}`" for target in targets)
-                  lines.insert(4, "")
-                  lines.insert(5, f"**Scanned targets:** {rendered_targets}")
-
+                  f"Scanned items: {scanned_items} | Unsafe items: {unsafe_count} | "
+                  f"Incomplete: {incomplete_count}",
+              ]
+          lines += details
           lines += ["", f"[View workflow run]({run_url})"]
           body = "\n".join(lines).strip() + "\n"
           if len(body) > 60000:
-              body = body[:59000] + "\n\n_Report truncated; see the workflow log for full details._\n"
+              body = (
+                  body[:59000]
+                  + "\n\n_Report truncated; see the workflow log for full details._\n"
+              )
           Path("agent-scan-comment.md").write_text(body, encoding="utf-8")
           PY
-      - name: Comment Snyk Agent Scan results on pull request
-        if: always() && steps.targets.outputs.has_targets == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+      - name: Comment MCP Scanner results on pull request
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require("fs");
-            const marker = "<!-- snyk-agent-scan-results -->";
+            const marker = "<!-- cisco-mcp-scanner-results -->";
             const body = fs.existsSync("agent-scan-comment.md")
               ? fs.readFileSync("agent-scan-comment.md", "utf8")
-              : `${marker}\n## Snyk Agent Scan\n\nNo scan report was generated. See the workflow log for details.`;
+              : `${marker}\n## Cisco MCP Scanner\n\nNo scan report was generated. See the workflow log for details.`;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
