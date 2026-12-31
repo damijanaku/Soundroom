@@ -125,10 +125,12 @@ Before doing anything, read the issue: labels, Issue Type, title and body.
 
 ### Determine work profile
 
-- Type: Bug / Feature / Task (from Issue Type or issue labels)
-- Size: size:small or size:large (from labels)
+- Type: Bug / Feature / Task.
+  - Primary source: the issue's native GitHub **Issue Type** field (`issueType`). If it is set to Bug, Feature, or Task, that is sufficient — do NOT require a type label.
+  - Fallback: only if the Issue Type is unset or cannot be read with your tools, look for a type label: `bug` or `defect` (Bug), `feature` or `enhancement` (Feature), `task` (Task).
+- Size: `size:small` or `size:large` (from labels).
 
-If Issue Type or size label is missing, stop, comment on the issue which one is missing, and do not open a PR.
+If neither a native Issue Type nor a type label can be determined, or the size label is missing, stop, comment on the issue which one is missing, and do not open a PR.
 
 ### Rules
 
