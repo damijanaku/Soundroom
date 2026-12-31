@@ -1,0 +1,428 @@
+name: Merge policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+  merge_group:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+  statuses: write
+
+concurrency:
+  group: merge-policy-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          AUTO_MERGE_METHOD: ${{ vars.AUTO_MERGE_METHOD || 'MERGE' }}
+        with:
+          script: |
+            const core = require('@actions/core');
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const STATUS_CONTEXT = 'merge-policy';
+            const BOT_LOGINS = new Set([
+              'pullfrog',
+              'github-actions',
+              'dependabot',
+              'renovate',
+              'copilot',
+              'opencode',
+            ]);
+
+            let statusSha = null;
+
+            async function setStatus(state, description) {
+              if (!statusSha) return;
+              await github.rest.repos.createCommitStatus({
+                owner,
+                repo,
+                sha: statusSha,
+                state,
+                context: STATUS_CONTEXT,
+                description: String(description).slice(0, 140),
+                target_url: runUrl,
+              });
+            }
+
+            function isBot(user) {
+              if (!user) return true;
+              const login = String(user.login || '').toLowerCase();
+              const type = String(user.type || user.__typename || '');
+              return (
+                type === 'Bot' ||
+                login.endsWith('[bot]') ||
+                BOT_LOGINS.has(login) ||
+                login.includes('pullfrog')
+              );
+            }
+
+            function normalizeLabel(label) {
+              return String(label || '').trim().toLowerCase();
+            }
+
+            function issueTypeFromLabels(labels) {
+              for (const raw of labels) {
+                const label = normalizeLabel(raw)
+                  .replace(/^type[:/]\s*/, '')
+                  .replace(/^kind[:/]\s*/, '');
+                if (label === 'feature' || label === 'enhancement') return 'feature';
+                if (label === 'bug' || label === 'defect') return 'bug';
+                if (label === 'task') return 'task';
+              }
+              return null;
+            }
+
+            function issueTypeFromIssueType(name) {
+              const value = normalizeLabel(name);
+              if (value === 'feature' || value === 'enhancement') return 'feature';
+              if (value === 'bug' || value === 'defect') return 'bug';
+              if (value === 'task') return 'task';
+              return null;
+            }
+
+            function sizeFromLabels(labels) {
+              let size = null;
+              for (const raw of labels) {
+                const label = normalizeLabel(raw).replace(/\s+/g, '');
+                if (label === 'size:large' || label === 'size/large') size = 'large';
+                if ((label === 'size:small' || label === 'size/small') && size !== 'large') size = 'small';
+              }
+              return size;
+            }
+
+            function isSensitiveFile(filename) {
+              const path = String(filename || '').replace(/\\/g, '/');
+              if (/(^|\/)\.env\.example$/i.test(path)) return false;
+              const patterns = [
+                /^\.github\//i,
+                /^\.opencode\//i,
+                /^AGENTS\.md$/i,
+                /^CLAUDE\.md$/i,
+                /^opencode\.jsonc?$/i,
+                /^vercel\.json$/i,
+                /^backend\/alembic\/versions\//i,
+                /^docker-compose(?:\.[^/]+)?\.ya?ml$/i,
+                /(^|\/)Dockerfile$/i,
+                /(^|\/)\.env(?:\.[^/]+)?$/i,
+                /(^|\/)secrets?(?:\/|$)/i,
+                /credential/i,
+                /\.(pem|key|p12|pfx|jks|kdbx)$/i,
+                /(^|\/)id_(rsa|ed25519|ecdsa)(\.pub)?$/i,
+                /(^|\/)\.(netrc|npmrc|git-credentials)$/i,
+              ];
+              return patterns.some((pattern) => pattern.test(path));
+            }
+
+            async function fetchIssue(targetOwner, targetRepo, issueNumber) {
+              try {
+                const data = await github.graphql(
+                  `query($owner:String!,$repo:String!,$number:Int!){
+                    repository(owner:$owner,name:$repo){
+                      issue(number:$number){
+                        number
+                        title
+                        issueType { name }
+                        labels(first:100){ nodes { name } }
+                      }
+                    }
+                  }`,
+                  { owner: targetOwner, repo: targetRepo, number: issueNumber },
+                );
+                const issue = data.repository.issue;
+                if (!issue) return null;
+                return {
+                  owner: targetOwner,
+                  repo: targetRepo,
+                  number: issue.number,
+                  title: issue.title,
+                  issueType: issue.issueType ? issue.issueType.name : null,
+                  labels: (issue.labels && issue.labels.nodes ? issue.labels.nodes : []).map((node) => node.name),
+                };
+              } catch (error) {
+                core.warning(`Could not fetch issue ${targetOwner}/${targetRepo}#${issueNumber}: ${error.message}`);
+                return null;
+              }
+            }
+
+            async function main() {
+              let prNumber;
+              let eventPr = null;
+
+              if (context.eventName === 'merge_group') {
+                const mergeGroup = context.payload.merge_group || {};
+                statusSha = mergeGroup.head_sha || context.sha;
+                const match = String(mergeGroup.head_ref || '').match(
+                  /^gh-readonly-queue\/[^/]+\/pr-(\d+)-/,
+                );
+                if (!match) {
+                  await setStatus('failure', 'Unable to determine pull request from merge group');
+                  return;
+                }
+                prNumber = Number(match[1]);
+              } else {
+                eventPr = context.payload.pull_request;
+                if (!eventPr) return;
+                prNumber = eventPr.number;
+                statusSha = eventPr.head.sha;
+              }
+
+              const data = await github.graphql(
+                `query($owner:String!,$repo:String!,$number:Int!){
+                  repository(owner:$owner,name:$repo){
+                    pullRequest(number:$number){
+                      id
+                      number
+                      body
+                      url
+                      isDraft
+                      baseRefName
+                      headRefOid
+                      autoMergeRequest { enabledAt }
+                      author { login }
+                      labels(first:100){ nodes { name } }
+                      closingIssuesReferences(first:20){
+                        nodes {
+                          number
+                          title
+                          repository { nameWithOwner }
+                          issueType { name }
+                          labels(first:100){ nodes { name } }
+                        }
+                      }
+                    }
+                  }
+                }`,
+                { owner, repo, number: prNumber },
+              );
+              const pr = data.repository.pullRequest;
+              if (!pr) {
+                await setStatus('failure', 'Pull request not found');
+                return;
+              }
+              if (pr.baseRefName !== 'main') {
+                console.log(`Skipping merge policy for non-main base branch: ${pr.baseRefName}`);
+                return;
+              }
+              statusSha = pr.headRefOid || statusSha;
+
+              let linkedIssues = (pr.closingIssuesReferences && pr.closingIssuesReferences.nodes
+                ? pr.closingIssuesReferences.nodes
+                : []
+              ).map((node) => {
+                const nameWithOwner = node.repository && node.repository.nameWithOwner
+                  ? node.repository.nameWithOwner.split('/')
+                  : [owner, repo];
+                return {
+                  owner: nameWithOwner[0],
+                  repo: nameWithOwner[1],
+                  number: node.number,
+                  title: node.title,
+                  issueType: node.issueType ? node.issueType.name : null,
+                  labels: (node.labels && node.labels.nodes ? node.labels.nodes : []).map((item) => item.name),
+                };
+              });
+
+              if (linkedIssues.length === 0 && pr.body) {
+                const refPattern =
+                  /(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)/gi;
+                const seen = new Set();
+                let match;
+                while ((match = refPattern.exec(pr.body))) {
+                  const ref = match[1] ? match[1].split('/') : [owner, repo];
+                  const issueNumber = Number(match[2]);
+                  const key = `${ref[0]}/${ref[1]}#${issueNumber}`;
+                  if (seen.has(key)) continue;
+                  seen.add(key);
+                  const issue = await fetchIssue(ref[0], ref[1], issueNumber);
+                  if (issue) linkedIssues.push(issue);
+                }
+              }
+
+              const humanReasons = [];
+              const prLabels = (pr.labels && pr.labels.nodes ? pr.labels.nodes : []).map((node) =>
+                normalizeLabel(node.name),
+              );
+              if (prLabels.includes('needs-human')) {
+                humanReasons.push('needs-human label');
+              }
+
+              if (linkedIssues.length === 0) {
+                humanReasons.push('no linked issue');
+              }
+
+              for (const issue of linkedIssues) {
+                const labels = issue.labels || [];
+                const type = issueTypeFromIssueType(issue.issueType) || issueTypeFromLabels(labels);
+                const size = sizeFromLabels(labels);
+                if (type === 'feature') {
+                  humanReasons.push(`Feature issue #${issue.number}`);
+                } else if (type !== 'bug' && type !== 'task') {
+                  humanReasons.push(`issue #${issue.number} missing type`);
+                }
+                if (size === 'large') {
+                  humanReasons.push(`size:large issue #${issue.number}`);
+                } else if (size !== 'small') {
+                  humanReasons.push(`issue #${issue.number} missing size label`);
+                }
+              }
+
+              const changedFiles = await github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number: prNumber,
+                per_page: 100,
+              });
+              const sensitiveFiles = changedFiles
+                .map((file) => file.filename)
+                .filter((filename) => isSensitiveFile(filename));
+              if (sensitiveFiles.length > 0) {
+                const preview = sensitiveFiles.slice(0, 3).join(', ');
+                const suffix = sensitiveFiles.length > 3 ? ', ...' : '';
+                humanReasons.push(`sensitive files: ${preview}${suffix}`);
+              }
+
+              const humanRequired = humanReasons.length > 0;
+
+              const rawReviews = await github.paginate(github.rest.pulls.listReviews, {
+                owner,
+                repo,
+                pull_number: prNumber,
+                per_page: 100,
+              });
+              const reviews = rawReviews
+                .slice()
+                .sort((a, b) => new Date(a.submitted_at || 0) - new Date(b.submitted_at || 0));
+              const authorLogin = String(pr.author && pr.author.login ? pr.author.login : '').toLowerCase();
+              const latestReviewByUser = new Map();
+
+              for (const review of reviews) {
+                if (!review.user || !review.user.login) continue;
+                const login = review.user.login.toLowerCase();
+                if (login === authorLogin) continue;
+                if (review.state === 'COMMENTED' || review.state === 'PENDING') continue;
+                if (review.state === 'DISMISSED') {
+                  latestReviewByUser.set(login, { state: 'DISMISSED', user: review.user });
+                  continue;
+                }
+                if (review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED') {
+                  latestReviewByUser.set(login, {
+                    state: review.state,
+                    commitId: review.commit_id,
+                    user: review.user,
+                  });
+                }
+              }
+
+              const latestReviews = Array.from(latestReviewByUser.values());
+              const changesRequested = latestReviews.some(
+                (review) => review.state === 'CHANGES_REQUESTED',
+              );
+              const latestApprovals = latestReviews.filter(
+                (review) =>
+                  review.state === 'APPROVED' && review.commitId === pr.headRefOid,
+              );
+              const hasAnyApproval = latestApprovals.length > 0;
+              const hasHumanApproval = latestApprovals.some((review) => !isBot(review.user));
+
+              const autoMergeAllowedProfile = !humanRequired;
+              let allowed = false;
+              let description = '';
+
+              if (pr.isDraft) {
+                allowed = false;
+                description = 'Draft pull request';
+              } else if (changesRequested) {
+                allowed = false;
+                description = 'Changes requested by reviewer';
+              } else if (humanRequired) {
+                if (hasHumanApproval) {
+                  allowed = true;
+                  description = 'Human approved latest commit';
+                } else {
+                  allowed = false;
+                  description = `Human approval on latest commit required (${humanReasons.join('; ')})`;
+                }
+              } else if (hasAnyApproval) {
+                allowed = true;
+                description = 'Auto-merge-eligible PR approved on latest commit';
+              } else {
+                allowed = false;
+                description = 'Approval on latest commit required';
+              }
+
+              const shouldEnableAutoMerge = allowed && autoMergeAllowedProfile;
+              const method = ['MERGE', 'SQUASH', 'REBASE'].includes(
+                String(process.env.AUTO_MERGE_METHOD || '').toUpperCase(),
+              )
+                ? String(process.env.AUTO_MERGE_METHOD).toUpperCase()
+                : 'MERGE';
+
+              if (context.eventName !== 'merge_group') {
+                const autoMergeEnabled = Boolean(pr.autoMergeRequest);
+                if (shouldEnableAutoMerge && !autoMergeEnabled) {
+                  try {
+                    await github.graphql(
+                      `mutation($id:ID!){
+                        enablePullRequestAutoMerge(input:{pullRequestId:$id, mergeMethod:${method}}){
+                          pullRequest { id }
+                        }
+                      }`,
+                      { id: pr.id },
+                    );
+                  } catch (error) {
+                    core.warning(`Could not enable auto-merge: ${error.message}`);
+                  }
+                } else if (!shouldEnableAutoMerge && autoMergeEnabled) {
+                  try {
+                    await github.graphql(
+                      `mutation($id:ID!){
+                        disablePullRequestAutoMerge(input:{pullRequestId:$id}){
+                          pullRequest { id }
+                        }
+                      }`,
+                      { id: pr.id },
+                    );
+                  } catch (error) {
+                    core.warning(`Could not disable auto-merge: ${error.message}`);
+                  }
+                }
+              }
+
+              await setStatus(allowed ? 'success' : 'failure', description);
+              console.log(
+                JSON.stringify({
+                  pr: pr.number,
+                  event: context.eventName,
+                  allowed,
+                  humanRequired,
+                  humanReasons,
+                  sensitiveFiles,
+                  shouldEnableAutoMerge,
+                  description,
+                }),
+              );
+            }
+
+            try {
+              await main();
+            } catch (error) {
+              console.error(error);
+              try {
+                await setStatus('failure', `Merge policy error: ${error.message}`);
+              } catch (statusError) {
+                console.error(statusError);
+              }
+              core.setFailed(error.message);
+            }

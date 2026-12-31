@@ -118,3 +118,49 @@ Brez izrecne potrditve uporabnika ne spreminjajte ali ustvarjajte:
 - produkcijskih in infrastrukturnih nastavitev, vključno z `vercel.json`, konfiguracijo Vercela, Renderja in GitHub Container Registryja.
 
 Običajne spremembe aplikacijske kode, testov in dokumentacije so dovoljene.
+
+## Pullfrog agent instructions
+
+Before doing anything, read the issue: labels, Issue Type, title and body.
+
+### Determine work profile
+
+- Type: Bug / Feature / Task (from Issue Type or issue labels)
+- Size: size:small or size:large (from labels)
+
+If Issue Type or size label is missing, stop, comment on the issue which one is missing, and do not open a PR.
+
+### Rules
+
+#### size:small + Bug or Task
+
+- Make a minimal, focused change.
+- Run relevant tests/linters and verify the fix.
+- Open a PR with a short summary and verification steps.
+
+#### size:large + Bug or Task
+
+- First post a short plan on the issue: root cause hypothesis, files to change, risks.
+- Then implement in small commits.
+- In the PR describe what must be verified after the change (test commands, manual checks).
+
+#### Feature (any size)
+
+- Before implementation, post in the issue:
+  - spec (what and why, acceptance criteria)
+  - plan (approach, files, alternatives)
+  - tasks (checklist)
+  Scale detail to the size: small feature = short spec + checklist; large feature = full spec, design notes, task breakdown.
+- Wait for the plan to be in the issue, then implement it.
+- PR must link the issue and reference the spec/tasks.
+
+### Review and fixes
+
+- You are NOT the reviewer. Do not approve or merge your own PR.
+- When review comments arrive, you may fix them.
+- You have at most 2 fix attempts per PR (tracked with labels fix-attempt-1, fix-attempt-2, or by counting your previous fix commits).
+- If after 2 fix attempts there are still unresolved review comments, or you are asked for a third fix:
+  - stop changing code,
+  - add the label `needs-human` to the PR,
+  - post a comment summarizing what is unresolved and what you tried.
+- Never remove the `needs-human` label yourself.
