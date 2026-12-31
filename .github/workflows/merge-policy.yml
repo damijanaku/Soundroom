@@ -27,7 +27,6 @@ jobs:
           AUTO_MERGE_METHOD: ${{ vars.AUTO_MERGE_METHOD || 'MERGE' }}
         with:
           script: |
-            const core = require('@actions/core');
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
