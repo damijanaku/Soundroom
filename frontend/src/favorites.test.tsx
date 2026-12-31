@@ -15,6 +15,7 @@ import { PlayerProvider } from "./player";
 import type { Track } from "./types";
 
 const apiMocks = vi.hoisted(() => ({
+  getTrack: vi.fn(),
   listFavorites: vi.fn(),
   setTrackFavorite: vi.fn(),
 }));
@@ -23,6 +24,7 @@ vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api")>();
   return {
     ...actual,
+    getTrack: apiMocks.getTrack,
     listFavorites: apiMocks.listFavorites,
     setTrackFavorite: apiMocks.setTrackFavorite,
   };
@@ -68,6 +70,9 @@ function renderWithProviders(children: ReactNode) {
 describe("FavoriteButton", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.getTrack.mockImplementation(async (id: string) => ({
+      ...(id === secondTrack.id ? secondTrack : track),
+    }));
   });
 
   it("marks a track as favorite and updates the accessible state", async () => {
@@ -120,6 +125,47 @@ describe("FavoriteButton", () => {
         name: "Add Second Song to favorites",
       }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("uses the shared favorite state for another button for the same track", async () => {
+    apiMocks.setTrackFavorite.mockResolvedValue({
+      track_id: track.id,
+      is_favorite: true,
+    });
+
+    renderWithProviders(
+      <>
+        <FavoriteButton track={track} />
+        <FavoriteButton track={track} />
+      </>,
+    );
+
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: "Add First Song to favorites",
+      })[0],
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", {
+          name: "Remove First Song from favorites",
+        }),
+      ).toHaveLength(2);
+    });
+  });
+
+  it("loads the canonical favorite state for a track with stale player data", async () => {
+    apiMocks.getTrack.mockResolvedValue({ ...track, is_favorite: true });
+
+    renderWithProviders(<FavoriteButton track={track} />);
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Remove First Song from favorites",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(apiMocks.getTrack).toHaveBeenCalledWith(track.id);
   });
 });
 

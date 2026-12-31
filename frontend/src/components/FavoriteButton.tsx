@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-
-import { ApiError, setTrackFavorite } from "../api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ApiError, getTrack, setTrackFavorite } from "../api";
 import type { Track } from "../types";
 import { HeartIcon } from "./playerIcons";
 
@@ -17,23 +16,44 @@ export function FavoriteButton({
   className = "",
 }: FavoriteButtonProps) {
   const queryClient = useQueryClient();
-  const [isFavorite, setIsFavorite] = useState(track.is_favorite);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsFavorite(track.is_favorite);
-  }, [track.id, track.is_favorite]);
+  const favoriteQuery = useQuery({
+    queryKey: ["track-favorite", track.id],
+    queryFn: async () => (await getTrack(track.id)).is_favorite,
+    initialData: track.is_favorite,
+  });
+  const isFavorite = favoriteQuery.data;
 
   const mutation = useMutation({
     mutationFn: (next: boolean) => setTrackFavorite(track.id, next),
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({
+        queryKey: ["track-favorite", track.id],
+      });
+      const previous = queryClient.getQueryData<boolean>([
+        "track-favorite",
+        track.id,
+      ]);
+      queryClient.setQueryData(["track-favorite", track.id], next);
+      return { previous };
+    },
     onSuccess: (state) => {
-      setIsFavorite(state.is_favorite);
+      queryClient.setQueryData(
+        ["track-favorite", track.id],
+        state.is_favorite,
+      );
       setError(null);
       queryClient.invalidateQueries({ queryKey: ["tracks"] });
       queryClient.invalidateQueries({ queryKey: ["favorites"] });
       queryClient.invalidateQueries({ queryKey: ["playlist"] });
     },
-    onError: (mutationError) => {
+    onError: (mutationError, _next, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(
+          ["track-favorite", track.id],
+          context.previous,
+        );
+      }
       setError(
         mutationError instanceof ApiError
           ? mutationError.message
