@@ -68,9 +68,11 @@ function renderWithProviders(children: ReactNode) {
 describe("FavoriteButton", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.listFavorites.mockResolvedValue([]);
   });
 
   it("marks a track as favorite and updates the accessible state", async () => {
+    apiMocks.listFavorites.mockResolvedValue([track]);
     apiMocks.setTrackFavorite.mockResolvedValue({
       track_id: track.id,
       is_favorite: true,
@@ -96,6 +98,7 @@ describe("FavoriteButton", () => {
   });
 
   it("removes a favorite when toggled again", async () => {
+    apiMocks.listFavorites.mockResolvedValue([]);
     apiMocks.setTrackFavorite.mockResolvedValue({
       track_id: secondTrack.id,
       is_favorite: false,
@@ -120,6 +123,53 @@ describe("FavoriteButton", () => {
         name: "Add Second Song to favorites",
       }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("uses the shared favorites cache instead of a stale player track", async () => {
+    apiMocks.listFavorites
+      .mockResolvedValueOnce([secondTrack])
+      .mockResolvedValue([]);
+
+    const stalePlayerTrack = { ...secondTrack, is_favorite: false };
+    apiMocks.setTrackFavorite.mockResolvedValue({
+      track_id: secondTrack.id,
+      is_favorite: false,
+    });
+
+    renderWithProviders(
+      <>
+        <FavoriteButton track={secondTrack} />
+        <FavoriteButton track={stalePlayerTrack} />
+      </>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", {
+          name: "Remove Second Song from favorites",
+        }),
+      ).toHaveLength(2);
+    });
+    const buttons = screen.getAllByRole("button", {
+      name: "Remove Second Song from favorites",
+    });
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(buttons[1]);
+
+    await waitFor(() => {
+      expect(apiMocks.setTrackFavorite).toHaveBeenCalledWith(
+        secondTrack.id,
+        false,
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", {
+          name: "Add Second Song to favorites",
+        }),
+      ).toHaveLength(2);
+    });
   });
 });
 
