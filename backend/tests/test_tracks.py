@@ -1,10 +1,11 @@
 from pathlib import Path
 
 import pytest
-from app.config import get_settings
-from app.models import Album, Artist, Track
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+
+from app.config import get_settings
+from app.models import Album, Artist, Track
 
 from .utils import auth_headers, login, make_mp3
 
