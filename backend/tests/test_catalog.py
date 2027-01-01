@@ -2,10 +2,9 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.config import get_settings
 from app.models import Tag
+from fastapi.testclient import TestClient
 
 from .utils import admin_headers, make_mp3, seed_track
 

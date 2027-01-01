@@ -1,13 +1,12 @@
 from pathlib import Path
 from uuid import uuid4
 
+from app.models import Album, Artist, Tag, Track, TrackSource
+from app.text import normalize_text
 from fastapi.testclient import TestClient
 from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1, TPOS, TRCK
 from mutagen.mp3 import MP3
 from sqlalchemy import select
-
-from app.models import Album, Artist, Tag, Track, TrackSource
-from app.text import normalize_text
 
 ADMIN_EMAIL = "admin@example.com"
 ADMIN_PASSWORD = "admin-password"
