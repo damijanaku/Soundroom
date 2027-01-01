@@ -1,5 +1,5 @@
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -199,6 +199,32 @@ def test_artist_and_album_pages_show_all_related_tracks(client, db_session):
     assert set(album_tracks) == {"First Track", "Unavailable Track"}
     assert album_tracks["Unavailable Track"]["is_available"] is False
     assert album_tracks["First Track"]["tags"] == ["Soul"]
+
+
+def test_album_tracks_are_ordered_by_disc_and_track_number(client, db_session):
+    first = seed_track(db_session, "Zebra", album_title="Track Order Test")
+    first.track_number = 1
+    first.disc_number = 1
+    second = seed_track(db_session, "Alpha", album_title="Track Order Test")
+    second.track_number = 2
+    second.disc_number = 1
+    later_disc = seed_track(db_session, "Opening", album_title="Track Order Test")
+    later_disc.track_number = 1
+    later_disc.disc_number = 2
+    unnumbered = seed_track(db_session, "Bonus", album_title="Track Order Test")
+    db_session.commit()
+    headers = admin_headers(client)
+    album_id = str(first.album_id)
+
+    response = client.get(f"/api/albums/{album_id}", headers=headers)
+
+    assert response.status_code == 200
+    tracks = response.json()["tracks"]["items"]
+    assert [track["title"] for track in tracks] == ["Zebra", "Alpha", "Opening", "Bonus"]
+    assert [(track["disc_number"], track["track_number"]) for track in tracks] == [
+        (1, 1), (1, 2), (2, 1), (None, None)
+    ]
+    assert unnumbered.id == UUID(tracks[-1]["id"])
 
 
 def test_missing_artist_and_album_return_404(client: TestClient):

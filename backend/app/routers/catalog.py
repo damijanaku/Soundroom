@@ -43,6 +43,8 @@ def _track_page(
                 artist_name=track.artist.name,
                 album_title=track.album.title if track.album else None,
                 release_year=track.album.release_year if track.album else None,
+                track_number=track.track_number,
+                disc_number=track.disc_number,
                 duration_seconds=track.duration_seconds,
                 mime_type=track.mime_type,
                 source_type=track.source_type,
@@ -146,7 +148,14 @@ def get_artist(
         select(Track)
         .options(joinedload(Track.artist), joinedload(Track.album))
         .where(Track.artist_id == artist.id)
-        .order_by(Track.normalized_title, Track.id)
+        .order_by(
+            Track.disc_number.is_(None),
+            Track.disc_number,
+            Track.track_number.is_(None),
+            Track.track_number,
+            Track.normalized_title,
+            Track.id,
+        )
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     ).all()
@@ -185,7 +194,14 @@ def get_album(
         select(Track)
         .options(joinedload(Track.artist), joinedload(Track.album))
         .where(Track.album_id == album.id)
-        .order_by(Track.normalized_title, Track.id)
+        .order_by(
+            Track.disc_number.is_(None),
+            Track.disc_number,
+            Track.track_number.is_(None),
+            Track.track_number,
+            Track.normalized_title,
+            Track.id,
+        )
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     ).all()

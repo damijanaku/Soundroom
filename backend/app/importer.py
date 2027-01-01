@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from .config import Settings, get_settings
 from .db import SessionLocal
 from .llm_review import review_candidates_with_llm
+from .metadata import InvalidMp3Error, read_mp3_metadata
 from .models import (
     Artist,
     RipJob,
@@ -402,6 +403,10 @@ def _publish_download(
         db.commit()
 
         mp3_path = convert_to_mp3(source, workdir / "track.mp3")
+        try:
+            metadata = read_mp3_metadata(mp3_path)
+        except InvalidMp3Error:
+            metadata = None
         duration = probe_duration(mp3_path)
         if duration > max_seconds:
             raise ValueError(
@@ -451,6 +456,8 @@ def _publish_download(
                 album_id=None,
                 title=candidate.title,
                 normalized_title=normalized_title,
+                track_number=metadata.track_number if metadata else None,
+                disc_number=metadata.disc_number if metadata else None,
                 duration_seconds=duration,
                 file_path=relative_path,
                 mime_type="audio/mpeg",

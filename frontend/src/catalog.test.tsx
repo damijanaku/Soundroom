@@ -47,6 +47,8 @@ const track: Track = {
   artist_name: "The Example",
   album_title: "First Record",
   release_year: 2020,
+  track_number: 7,
+  disc_number: 1,
   duration_seconds: 180,
   mime_type: "audio/mpeg",
   source_type: "upload",
@@ -254,6 +256,7 @@ describe("catalog browsing", () => {
       "/artists/artist-1",
     );
     expect(screen.getByText("Blue Note")).toBeInTheDocument();
+    expect(screen.getByText("07")).toBeInTheDocument();
     expect(apiMocks.getAlbum).toHaveBeenCalledWith("album-1", 1);
   });
 

@@ -2,7 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1
+from mutagen.id3 import TALB, TCON, TDRC, TIT2, TPE1, TPOS, TRCK
 from mutagen.mp3 import MP3
 from sqlalchemy import select
 
@@ -26,6 +26,8 @@ def make_mp3(
     album: str = "Test Album",
     year: int = 2026,
     genres: tuple[str, ...] = (),
+    track_number: str | None = None,
+    disc_number: str | None = None,
 ) -> bytes:
     path.write_bytes(MP3_FRAME * 20)
     if with_tags:
@@ -37,6 +39,10 @@ def make_mp3(
         audio.tags.add(TDRC(encoding=3, text=str(year)))
         if genres:
             audio.tags.add(TCON(encoding=3, text=list(genres)))
+        if track_number is not None:
+            audio.tags.add(TRCK(encoding=3, text=track_number))
+        if disc_number is not None:
+            audio.tags.add(TPOS(encoding=3, text=disc_number))
         audio.save()
     return path.read_bytes()
 

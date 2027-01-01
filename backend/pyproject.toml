@@ -8,6 +8,9 @@ select = ["E", "F", "I", "UP", "B", "C90", "SIM", "PLR0912", "PLR0915"]
 # B905: explicit zip(strict=...) is not mandated for existing zip call sites.
 ignore = ["B008", "B905"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["alembic", "app"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 20
 

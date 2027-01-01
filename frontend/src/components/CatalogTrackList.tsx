@@ -32,7 +32,7 @@ export function CatalogTrackList({
         >
           <div className="track-play-surface">
             <span className="track-number mono">
-              {String((page - 1) * pageSize + index + 1).padStart(2, "0")}
+              {String(track.track_number ?? (page - 1) * pageSize + index + 1).padStart(2, "0")}
             </span>
             <span className="track-artwork" aria-hidden="true">
               <span>{trackInitials(track)}</span>

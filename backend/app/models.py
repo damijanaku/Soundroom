@@ -143,6 +143,8 @@ class Track(Base):
     )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     normalized_title: Mapped[str] = mapped_column(String(300), index=True, nullable=False)
+    track_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    disc_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     file_path: Mapped[str] = mapped_column(String(500), unique=True, index=True, nullable=False)
     mime_type: Mapped[str] = mapped_column(String(100), default="audio/mpeg", nullable=False)

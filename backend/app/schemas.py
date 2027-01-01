@@ -84,6 +84,8 @@ class TrackOut(BaseModel):
     artist_name: str
     album_title: str | None
     release_year: int | None
+    track_number: int | None
+    disc_number: int | None
     duration_seconds: int
     mime_type: str
     source_type: TrackSource
