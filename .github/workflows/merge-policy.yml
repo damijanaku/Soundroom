@@ -163,7 +163,7 @@ jobs:
                 const mergeGroup = context.payload.merge_group || {};
                 statusSha = mergeGroup.head_sha || context.sha;
                 const match = String(mergeGroup.head_ref || '').match(
-                  /^gh-readonly-queue\/[^/]+\/pr-(\d+)-/,
+                  /^(?:refs\/heads\/)?gh-readonly-queue\/[^/]+\/pr-(\d+)-/,
                 );
                 if (!match) {
                   await setStatus('failure', 'Unable to determine pull request from merge group');
@@ -214,7 +214,9 @@ jobs:
                 console.log(`Skipping merge policy for non-main base branch: ${pr.baseRefName}`);
                 return;
               }
-              statusSha = pr.headRefOid || statusSha;
+              if (context.eventName !== 'merge_group') {
+                statusSha = pr.headRefOid || statusSha;
+              }
 
               let linkedIssues = (pr.closingIssuesReferences && pr.closingIssuesReferences.nodes
                 ? pr.closingIssuesReferences.nodes
