@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { listFavorites, listListeningHistory } from "../api";
@@ -80,7 +81,7 @@ function PlayingStatus({ isPlaying }: { isPlaying: boolean }) {
 }
 
 export function HistoryPage() {
-  const { playTrack, currentTrack } = usePlayer();
+  const { playTrack, currentTrack, state } = usePlayer();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = pageNumber(searchParams.get("page"));
 
@@ -99,6 +100,14 @@ export function HistoryPage() {
   const totalPages = historyQuery.data?.total_pages ?? 0;
   const favoriteIds = favoriteTrackIds(favoritesQuery.data);
   const playableTracks = favoriteAwarePlayableTracks(entries, favoriteIds);
+
+  useEffect(() => {
+    if (historyQuery.data && totalPages > 0 && page > totalPages) {
+      const next = new URLSearchParams(searchParams);
+      next.set("page", String(totalPages));
+      setSearchParams(next, { replace: true });
+    }
+  }, [historyQuery.data, page, searchParams, setSearchParams, totalPages]);
 
   function goToPage(nextPage: number) {
     const next = new URLSearchParams(searchParams);
@@ -169,6 +178,11 @@ export function HistoryPage() {
           <ol className="history-list">
             {entries.map((entry, index) => {
               const playable = entry.is_available && entry.track_id !== null;
+              const isCurrentPlayback =
+                state.isPlaying &&
+                currentTrack?.id === entry.track_id &&
+                entries.findIndex((item) => item.track_id === entry.track_id) ===
+                  index;
               return (
                 <li
                   className={`history-item ${playable ? "" : "is-unavailable"}`
@@ -188,9 +202,9 @@ export function HistoryPage() {
                       {entry.artist_name}
                       {entry.album_title ? ` · ${entry.album_title}` : ""}
                     </span>
-                  </span>
-                  <span className="history-time mono">
-                    {formatPlayedAt(entry.played_at)}
+                    <span className="history-time mono">
+                      {formatPlayedAt(entry.played_at)}
+                    </span>
                   </span>
                   {playable ? (
                     <span className="track-actions">
@@ -206,7 +220,7 @@ export function HistoryPage() {
                         <PlayIcon size={16} />
                       </button>
                       <PlayingStatus
-                        isPlaying={currentTrack?.id === entry.track_id}
+                        isPlaying={isCurrentPlayback}
                       />
                     </span>
                   ) : (

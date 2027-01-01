@@ -5551,7 +5551,7 @@ tbody tr:hover {
   border-bottom: 1px solid var(--line-soft);
   display: grid;
   gap: 0.55rem;
-  grid-template-columns: 2rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 2rem 2.5rem minmax(0, 1fr) auto;
   padding: 0.75rem 0.35rem;
   transition: background 140ms ease;
 }
@@ -5575,6 +5575,10 @@ tbody tr:hover {
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
+}
+
+.history-copy .history-time {
+  text-align: left;
 }
 
 .history-copy strong {
@@ -5618,11 +5622,7 @@ tbody tr:hover {
 @media (max-width: 760px) {
   .history-item {
     gap: 0.45rem;
-    grid-template-columns: 1.7rem minmax(0, 1fr) auto;
-  }
-
-  .history-time {
-    display: none;
+    grid-template-columns: 1.7rem 2.5rem minmax(0, 1fr) auto;
   }
 
   .history-unavailable-tag {
