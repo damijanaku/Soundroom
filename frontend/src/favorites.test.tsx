@@ -68,6 +68,7 @@ function renderWithProviders(children: ReactNode) {
 describe("FavoriteButton", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.listFavorites.mockResolvedValue([]);
   });
 
   it("marks a track as favorite and updates the accessible state", async () => {
@@ -96,6 +97,7 @@ describe("FavoriteButton", () => {
   });
 
   it("removes a favorite when toggled again", async () => {
+    apiMocks.listFavorites.mockResolvedValue([secondTrack]);
     apiMocks.setTrackFavorite.mockResolvedValue({
       track_id: secondTrack.id,
       is_favorite: false,
@@ -120,6 +122,31 @@ describe("FavoriteButton", () => {
         name: "Add Second Song to favorites",
       }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps separate track snapshots in sync after a favorite changes", async () => {
+    apiMocks.setTrackFavorite.mockResolvedValue({
+      track_id: track.id,
+      is_favorite: true,
+    });
+
+    renderWithProviders(
+      <>
+        <FavoriteButton track={track} />
+        <FavoriteButton track={{ ...track, is_favorite: false }} />
+      </>,
+    );
+
+    const buttons = await screen.findAllByRole("button", {
+      name: "Add First Song to favorites",
+    });
+    fireEvent.click(buttons[0]);
+
+    expect(
+      await screen.findAllByRole("button", {
+        name: "Remove First Song from favorites",
+      }),
+    ).toHaveLength(2);
   });
 });
 

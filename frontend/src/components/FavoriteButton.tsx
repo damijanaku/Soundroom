@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { ApiError, setTrackFavorite } from "../api";
+import { ApiError, listFavorites, setTrackFavorite } from "../api";
 import type { Track } from "../types";
 import { HeartIcon } from "./playerIcons";
 
@@ -17,23 +17,68 @@ export function FavoriteButton({
   className = "",
 }: FavoriteButtonProps) {
   const queryClient = useQueryClient();
-  const [isFavorite, setIsFavorite] = useState(track.is_favorite);
+  const favoritesQuery = useQuery({
+    queryKey: ["favorites"],
+    queryFn: listFavorites,
+  });
+  const favoriteStateQuery = useQuery({
+    queryKey: ["favorite-state", track.id],
+    queryFn: () => track.is_favorite,
+    enabled: false,
+  });
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setIsFavorite(track.is_favorite);
-  }, [track.id, track.is_favorite]);
+  const isFavorite =
+    favoriteStateQuery.data ??
+    (favoritesQuery.data
+      ? favoritesQuery.data.some((favorite) => favorite.id === track.id)
+      : track.is_favorite);
 
   const mutation = useMutation({
     mutationFn: (next: boolean) => setTrackFavorite(track.id, next),
+    onMutate: async (next) => {
+      await queryClient.cancelQueries({ queryKey: ["favorites"] });
+      const previousState = queryClient.getQueryData<boolean>([
+        "favorite-state",
+        track.id,
+      ]);
+      const previousFavorites = queryClient.getQueryData<Track[]>(["favorites"]);
+      queryClient.setQueryData(["favorite-state", track.id], next);
+      queryClient.setQueryData<Track[]>(["favorites"], (favorites) => {
+        const current = favorites ?? [];
+        return next
+          ? current.some((favorite) => favorite.id === track.id)
+            ? current
+            : [...current, { ...track, is_favorite: true }]
+          : current.filter((favorite) => favorite.id !== track.id);
+      });
+      return { previousState, previousFavorites };
+    },
     onSuccess: (state) => {
-      setIsFavorite(state.is_favorite);
+      queryClient.setQueryData(
+        ["favorite-state", track.id],
+        state.is_favorite,
+      );
       setError(null);
       queryClient.invalidateQueries({ queryKey: ["tracks"] });
-      queryClient.invalidateQueries({ queryKey: ["favorites"] });
+      queryClient.setQueryData<Track[]>(["favorites"], (favorites) => {
+        const current = favorites ?? [];
+        return state.is_favorite
+          ? current.some((favorite) => favorite.id === track.id)
+            ? current
+            : [...current, { ...track, is_favorite: true }]
+          : current.filter((favorite) => favorite.id !== track.id);
+      });
       queryClient.invalidateQueries({ queryKey: ["playlist"] });
     },
-    onError: (mutationError) => {
+    onError: (mutationError, _next, context) => {
+      if (context?.previousState !== undefined) {
+        queryClient.setQueryData(
+          ["favorite-state", track.id],
+          context.previousState,
+        );
+      }
+      queryClient.setQueryData(["favorites"], context?.previousFavorites);
       setError(
         mutationError instanceof ApiError
           ? mutationError.message
