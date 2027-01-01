@@ -36,8 +36,25 @@ export function FavoriteButton({
 
   const mutation = useMutation({
     mutationFn: (next: boolean) => setTrackFavorite(track.id, next),
-    onSuccess: async (state) => {
+    onMutate: async (next) => {
       await queryClient.cancelQueries({ queryKey: ["favorites"] });
+      const previousState = queryClient.getQueryData<boolean>([
+        "favorite-state",
+        track.id,
+      ]);
+      const previousFavorites = queryClient.getQueryData<Track[]>(["favorites"]);
+      queryClient.setQueryData(["favorite-state", track.id], next);
+      queryClient.setQueryData<Track[]>(["favorites"], (favorites) => {
+        const current = favorites ?? [];
+        return next
+          ? current.some((favorite) => favorite.id === track.id)
+            ? current
+            : [...current, { ...track, is_favorite: true }]
+          : current.filter((favorite) => favorite.id !== track.id);
+      });
+      return { previousState, previousFavorites };
+    },
+    onSuccess: (state) => {
       queryClient.setQueryData(
         ["favorite-state", track.id],
         state.is_favorite,
@@ -45,18 +62,23 @@ export function FavoriteButton({
       setError(null);
       queryClient.invalidateQueries({ queryKey: ["tracks"] });
       queryClient.setQueryData<Track[]>(["favorites"], (favorites) => {
-        if (!favorites) {
-          return state.is_favorite ? [{ ...track, is_favorite: true }] : [];
-        }
+        const current = favorites ?? [];
         return state.is_favorite
-          ? favorites.some((favorite) => favorite.id === track.id)
-            ? favorites
-            : [...favorites, { ...track, is_favorite: true }]
-          : favorites.filter((favorite) => favorite.id !== track.id);
+          ? current.some((favorite) => favorite.id === track.id)
+            ? current
+            : [...current, { ...track, is_favorite: true }]
+          : current.filter((favorite) => favorite.id !== track.id);
       });
       queryClient.invalidateQueries({ queryKey: ["playlist"] });
     },
-    onError: (mutationError) => {
+    onError: (mutationError, _next, context) => {
+      if (context?.previousState !== undefined) {
+        queryClient.setQueryData(
+          ["favorite-state", track.id],
+          context.previousState,
+        );
+      }
+      queryClient.setQueryData(["favorites"], context?.previousFavorites);
       setError(
         mutationError instanceof ApiError
           ? mutationError.message
