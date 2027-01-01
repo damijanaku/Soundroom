@@ -42,6 +42,43 @@ function playableTrack(entry: ListeningHistoryEntry): Track | null {
   };
 }
 
+function favoriteAwarePlayableTracks(
+  entries: ListeningHistoryEntry[],
+  favoriteIds: Set<string>,
+): Track[] {
+  return entries
+    .map(playableTrack)
+    .filter((track): track is Track => track !== null)
+    .map((track) => ({ ...track, is_favorite: favoriteIds.has(track.id) }));
+}
+
+function favoriteTrackIds(tracks: Track[] | undefined): Set<string> {
+  return new Set((tracks ?? []).map((track) => track.id));
+}
+
+function hasNoHistory(
+  isLoading: boolean,
+  isError: boolean,
+  entries: ListeningHistoryEntry[],
+) {
+  return !isLoading && !isError && entries.length === 0;
+}
+
+function playHistoryEntry(
+  entry: ListeningHistoryEntry,
+  tracks: Track[],
+  playTrack: (track: Track, queue: Track[]) => void,
+) {
+  const track = tracks.find((item) => item.id === entry.track_id);
+  if (track) {
+    playTrack(track, tracks);
+  }
+}
+
+function PlayingStatus({ isPlaying }: { isPlaying: boolean }) {
+  return isPlaying ? <span className="history-current mono">Playing</span> : null;
+}
+
 export function HistoryPage() {
   const { playTrack, currentTrack } = usePlayer();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -60,13 +97,8 @@ export function HistoryPage() {
   const entries = historyQuery.data?.items ?? [];
   const total = historyQuery.data?.total ?? 0;
   const totalPages = historyQuery.data?.total_pages ?? 0;
-  const favoriteIds = new Set(
-    (favoritesQuery.data ?? []).map((track) => track.id),
-  );
-  const playableTracks = entries
-    .map(playableTrack)
-    .filter((track): track is Track => track !== null)
-    .map((track) => ({ ...track, is_favorite: favoriteIds.has(track.id) }));
+  const favoriteIds = favoriteTrackIds(favoritesQuery.data);
+  const playableTracks = favoriteAwarePlayableTracks(entries, favoriteIds);
 
   function goToPage(nextPage: number) {
     const next = new URLSearchParams(searchParams);
@@ -77,13 +109,6 @@ export function HistoryPage() {
     }
     setSearchParams(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function handlePlay(entry: ListeningHistoryEntry) {
-    const track = playableTracks.find((item) => item.id === entry.track_id);
-    if (track) {
-      playTrack(track, playableTracks);
-    }
   }
 
   return (
@@ -113,21 +138,19 @@ export function HistoryPage() {
         </div>
       )}
 
-      {!historyQuery.isLoading &&
-        !historyQuery.isError &&
-        entries.length === 0 && (
-          <div className="panel history-empty">
-            <span className="eyebrow">History / Empty</span>
-            <h2>No listens recorded yet.</h2>
-            <p>
-              A recording joins your history once you have listened to at least
-              half of it.
-            </p>
-            <Link className="button button-primary" to="/library">
-              Browse the library
-            </Link>
-          </div>
-        )}
+      {hasNoHistory(historyQuery.isLoading, historyQuery.isError, entries) && (
+        <div className="panel history-empty">
+          <span className="eyebrow">History / Empty</span>
+          <h2>No listens recorded yet.</h2>
+          <p>
+            A recording joins your history once you have listened to at least
+            half of it.
+          </p>
+          <Link className="button button-primary" to="/library">
+            Browse the library
+          </Link>
+        </div>
+      )}
 
       {entries.length > 0 && (
         <section className="track-index history-index">
@@ -174,15 +197,17 @@ export function HistoryPage() {
                       <button
                         type="button"
                         className="track-action track-action-play"
-                        onClick={() => handlePlay(entry)}
+                        onClick={() =>
+                          playHistoryEntry(entry, playableTracks, playTrack)
+                        }
                         title="Play now"
                         aria-label={`Play ${entry.title}`}
                       >
                         <PlayIcon size={16} />
                       </button>
-                      {currentTrack?.id === entry.track_id && (
-                        <span className="history-current mono">Playing</span>
-                      )}
+                      <PlayingStatus
+                        isPlaying={currentTrack?.id === entry.track_id}
+                      />
                     </span>
                   ) : (
                     <span className="history-unavailable-tag mono">
