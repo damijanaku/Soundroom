@@ -48,7 +48,11 @@ def test_upload_mp3_with_tags_creates_track(
     client: TestClient, upload_settings, db_session
 ):
     headers = admin_headers(client)
-    content = make_mp3(Path(upload_settings.media_storage_path) / "source.mp3")
+    content = make_mp3(
+        Path(upload_settings.media_storage_path) / "source.mp3",
+        track_number="1/12",
+        disc_number="2/2",
+    )
 
     response = upload(client, headers, content)
 
@@ -58,6 +62,8 @@ def test_upload_mp3_with_tags_creates_track(
     assert track["artist_name"] == "Test Artist"
     assert track["album_title"] == "Test Album"
     assert track["release_year"] == 2026
+    assert track["track_number"] == 1
+    assert track["disc_number"] == 2
     assert track["duration_seconds"] == 1
     assert track["source_type"] == "upload"
 
@@ -73,6 +79,8 @@ def test_upload_mp3_with_tags_creates_track(
     assert stored.artist.normalized_name == "test artist"
     assert stored.album is not None
     assert stored.album.title == "Test Album"
+    assert stored.track_number == 1
+    assert stored.disc_number == 2
 
 
 def test_missing_metadata_requires_manual_title_and_artist(

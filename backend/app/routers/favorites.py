@@ -24,6 +24,8 @@ def _track_out(track: Track) -> TrackOut:
         artist_name=track.artist.name,
         album_title=track.album.title if track.album else None,
         release_year=track.album.release_year if track.album else None,
+        track_number=track.track_number,
+        disc_number=track.disc_number,
         duration_seconds=track.duration_seconds,
         mime_type=track.mime_type,
         source_type=track.source_type,

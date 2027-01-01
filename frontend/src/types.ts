@@ -37,6 +37,8 @@ export interface Track {
   artist_name: string;
   album_title: string | null;
   release_year: number | null;
+  track_number?: number | null;
+  disc_number?: number | null;
   duration_seconds: number;
   mime_type: string;
   source_type: TrackSource;
