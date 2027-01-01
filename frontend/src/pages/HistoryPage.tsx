@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { listListeningHistory } from "../api";
+import { listFavorites, listListeningHistory } from "../api";
 import { PlayIcon } from "../components/playerIcons";
 import { usePlayer } from "../player";
 import { artStyle, formatTime, trackInitials } from "../playerVisuals";
@@ -52,13 +52,21 @@ export function HistoryPage() {
     queryFn: () => listListeningHistory(page),
     placeholderData: keepPreviousData,
   });
+  const favoritesQuery = useQuery({
+    queryKey: ["favorites"],
+    queryFn: listFavorites,
+  });
 
   const entries = historyQuery.data?.items ?? [];
   const total = historyQuery.data?.total ?? 0;
   const totalPages = historyQuery.data?.total_pages ?? 0;
+  const favoriteIds = new Set(
+    (favoritesQuery.data ?? []).map((track) => track.id),
+  );
   const playableTracks = entries
     .map(playableTrack)
-    .filter((track): track is Track => track !== null);
+    .filter((track): track is Track => track !== null)
+    .map((track) => ({ ...track, is_favorite: favoriteIds.has(track.id) }));
 
   function goToPage(nextPage: number) {
     const next = new URLSearchParams(searchParams);
@@ -72,7 +80,7 @@ export function HistoryPage() {
   }
 
   function handlePlay(entry: ListeningHistoryEntry) {
-    const track = playableTrack(entry);
+    const track = playableTracks.find((item) => item.id === entry.track_id);
     if (track) {
       playTrack(track, playableTracks);
     }

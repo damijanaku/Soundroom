@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { ApiError, setTrackFavorite } from "../api";
+import { ApiError, listFavorites, setTrackFavorite } from "../api";
 import type { Track } from "../types";
 import { HeartIcon } from "./playerIcons";
 
@@ -17,20 +17,43 @@ export function FavoriteButton({
   className = "",
 }: FavoriteButtonProps) {
   const queryClient = useQueryClient();
-  const [isFavorite, setIsFavorite] = useState(track.is_favorite);
+  const favoritesQuery = useQuery({
+    queryKey: ["favorites"],
+    queryFn: listFavorites,
+  });
+  const favoriteStateQuery = useQuery({
+    queryKey: ["favorite-state", track.id],
+    queryFn: () => track.is_favorite,
+    enabled: false,
+  });
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setIsFavorite(track.is_favorite);
-  }, [track.id, track.is_favorite]);
+  const isFavorite =
+    favoriteStateQuery.data ??
+    (favoritesQuery.data
+      ? favoritesQuery.data.some((favorite) => favorite.id === track.id)
+      : track.is_favorite);
 
   const mutation = useMutation({
     mutationFn: (next: boolean) => setTrackFavorite(track.id, next),
-    onSuccess: (state) => {
-      setIsFavorite(state.is_favorite);
+    onSuccess: async (state) => {
+      await queryClient.cancelQueries({ queryKey: ["favorites"] });
+      queryClient.setQueryData(
+        ["favorite-state", track.id],
+        state.is_favorite,
+      );
       setError(null);
       queryClient.invalidateQueries({ queryKey: ["tracks"] });
-      queryClient.invalidateQueries({ queryKey: ["favorites"] });
+      queryClient.setQueryData<Track[]>(["favorites"], (favorites) => {
+        if (!favorites) {
+          return state.is_favorite ? [{ ...track, is_favorite: true }] : [];
+        }
+        return state.is_favorite
+          ? favorites.some((favorite) => favorite.id === track.id)
+            ? favorites
+            : [...favorites, { ...track, is_favorite: true }]
+          : favorites.filter((favorite) => favorite.id !== track.id);
+      });
       queryClient.invalidateQueries({ queryKey: ["playlist"] });
     },
     onError: (mutationError) => {

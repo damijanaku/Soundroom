@@ -5,10 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HistoryPage } from "./pages/HistoryPage";
-import { PlayerProvider } from "./player";
-import type { ListeningHistoryEntry, ListeningHistoryPage } from "./types";
+import { PlayerProvider, usePlayer } from "./player";
+import { FavoriteButton } from "./components/FavoriteButton";
+import type { ListeningHistoryEntry, ListeningHistoryPage, Track } from "./types";
 
 const apiMocks = vi.hoisted(() => ({
+  listFavorites: vi.fn(),
   listListeningHistory: vi.fn(),
 }));
 
@@ -16,9 +18,29 @@ vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api")>();
   return {
     ...actual,
+    listFavorites: apiMocks.listFavorites,
     listListeningHistory: apiMocks.listListeningHistory,
   };
 });
+
+const favoriteTrack: Track = {
+  id: "track-favorite",
+  title: "Favorite Song",
+  artist_name: "Test Artist",
+  album_title: "Test Album",
+  release_year: null,
+  duration_seconds: 180,
+  mime_type: "audio/mpeg",
+  source_type: "upload",
+  is_available: true,
+  is_favorite: true,
+  created_at: "2026-11-08T12:30:00Z",
+};
+
+function CurrentTrackFavorite() {
+  const { currentTrack } = usePlayer();
+  return currentTrack ? <FavoriteButton track={currentTrack} /> : null;
+}
 
 function entry(
   id: string,
@@ -71,6 +93,7 @@ function renderHistory(children: ReactNode = <HistoryPage />) {
 describe("HistoryPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiMocks.listFavorites.mockResolvedValue([]);
     vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   });
 
@@ -115,6 +138,34 @@ describe("HistoryPage", () => {
     expect(
       screen.queryByRole("button", { name: "Play Missing Song" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("plays a history entry with its current favorite state", async () => {
+    apiMocks.listFavorites.mockResolvedValue([favoriteTrack]);
+    apiMocks.listListeningHistory.mockResolvedValue(
+      page([
+        entry("favorite", "Favorite Song", {
+          track_id: favoriteTrack.id,
+        }),
+      ]),
+    );
+
+    renderHistory(
+      <>
+        <HistoryPage />
+        <CurrentTrackFavorite />
+      </>,
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Play Favorite Song" }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Remove Favorite Song from favorites",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("moves between history pages", async () => {
