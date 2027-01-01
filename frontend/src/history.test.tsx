@@ -80,11 +80,14 @@ function createQueryClient() {
   });
 }
 
-function renderHistory(children: ReactNode = <HistoryPage />) {
+function renderHistory(
+  children: ReactNode = <HistoryPage />,
+  initialEntry = "/history",
+) {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <PlayerProvider>
-        <MemoryRouter initialEntries={["/history"]}>{children}</MemoryRouter>
+        <MemoryRouter initialEntries={[initialEntry]}>{children}</MemoryRouter>
       </PlayerProvider>
     </QueryClientProvider>,
   );
@@ -108,6 +111,43 @@ describe("HistoryPage", () => {
     expect(screen.getByText("Older Song")).toBeInTheDocument();
     expect(screen.getByText("2 listens")).toBeInTheDocument();
     expect(apiMocks.listListeningHistory).toHaveBeenCalledWith(1);
+  });
+
+  it("shows each listen time and marks only one matching active playback", async () => {
+    apiMocks.listListeningHistory.mockResolvedValue(
+      page([
+        entry("newest", "Repeated Song", { track_id: "repeated-track" }),
+        entry("older", "Repeated Song", { track_id: "repeated-track" }),
+      ]),
+    );
+
+    renderHistory();
+
+    expect(await screen.findAllByText("Nov 8, 2026, 12:30 PM")).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Play Repeated Song" })[0]);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Playing")).toHaveLength(1);
+    });
+  });
+
+  it("clamps an out-of-range page to the last history page", async () => {
+    apiMocks.listListeningHistory.mockImplementation((pageNumber: number) =>
+      Promise.resolve(
+        page([entry("last", "Last Page Song")], {
+          page: pageNumber,
+          total: 21,
+          total_pages: 2,
+        }),
+      ),
+    );
+
+    renderHistory(<HistoryPage />, "/history?page=9");
+
+    expect(await screen.findByText("Last Page Song")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(apiMocks.listListeningHistory).toHaveBeenLastCalledWith(2);
+    });
   });
 
   it("shows the empty state when no listens were recorded", async () => {
